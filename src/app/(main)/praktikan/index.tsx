@@ -370,7 +370,7 @@ export default function Index() {
                       />
 
                       <Text style={styles.sessionMeta}>
-                        {item.waktu}
+                        {item.waktuMulai} - {item.waktuSelesai}
                       </Text>
 
                       <Ionicons
