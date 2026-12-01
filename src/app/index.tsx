@@ -38,11 +38,13 @@ export default function Index() {
           params,
         } as any);
       } else if (profile.role === 'asprak') {
-        router.replace({
-          pathname: '/asprak',
-          params,
-        } as any);
-      }
+      router.replace({
+        pathname: '/asprak',
+        params,
+      } as any);
+    } else if (profile.role === 'aslab') {
+      router.replace('/aslab' as any);
+    }
     }
   }, [user, profile, loading]);
 

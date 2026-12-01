@@ -132,11 +132,6 @@ export default function AsistenDashboard() {
       icon: "map-marker-radius-outline" as const,
       onPress: () => router.push("/maps"),
     },
-    {
-      label: "Kelola Lab",
-      icon: "flask-outline" as const,
-      onPress: () => router.push("/asprak/lab"),
-    },
   ];
 
   return (
@@ -414,34 +409,6 @@ export default function AsistenDashboard() {
                 );
               })
             )}
-          </AppCard>
-
-          {/* INFORMASI LAB */}
-          <AppCard
-            gradientColors={[
-              "#39325E",
-              "#292542",
-            ]}
-            style={styles.labCard}
-          >
-
-            <TouchableOpacity
-              style={styles.labButton}
-              onPress={() =>
-                router.push("/asprak/lab")
-              }
-              activeOpacity={0.8}
-            >
-              <Text style={styles.labButtonText}>
-                Buka Kelola Lab
-              </Text>
-
-              <Ionicons
-                name="arrow-forward"
-                size={17}
-                color="#FFFFFF"
-              />
-            </TouchableOpacity>
           </AppCard>
         </View>
       </ScrollView>

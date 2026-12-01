@@ -25,21 +25,18 @@ export default function CustomTabBar() {
   const isPraktikan = role === "praktikan";
 
   // Menentukan halaman aktif
-  const isHome =
-    pathname === "/praktikan" ||
-    pathname === "/praktikan/" ||
-    pathname === "/asprak" ||
-    pathname === "/asprak/";
+  const isHome = pathname === `/${role}`;
 
   const isProfile = pathname === "/profile";
 
   // Navigasi berdasarkan role
   const handleHome = () => {
-
-    if (isPraktikan) {
+    if (role === "praktikan") {
       router.navigate("/praktikan");
-    } else {
+    } else if (role === "asprak") {
       router.navigate("/asprak");
+    } else if (role === "aslab") {
+      router.navigate("/aslab");
     }
   };
 

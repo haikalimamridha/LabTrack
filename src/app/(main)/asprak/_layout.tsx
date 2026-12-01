@@ -19,7 +19,6 @@ export default function AsprakLayout() {
         <Stack.Screen name="sesi" />
         <Stack.Screen name="rekap" />
         <Stack.Screen name="izin" />
-        <Stack.Screen name="lab" />
       </Stack>
     </SesiProvider>
   );

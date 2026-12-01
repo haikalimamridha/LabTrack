@@ -24,7 +24,7 @@ import {
 
 import { auth, firestore } from '@/config/firebase';
 
-export type UserRole = 'praktikan' | 'asprak';
+export type UserRole = 'praktikan' | 'asprak' | 'aslab';
 
 export interface UserProfile {
   uid: string;
