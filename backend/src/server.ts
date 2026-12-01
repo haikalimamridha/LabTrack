@@ -5,6 +5,7 @@ import express from "express";
 
 import { db } from "./config/firebase.js";
 import presensiRoutes from "./routes/presensiRoutes.js";
+import tagihanRoutes from "./routes/tagihanRoutes";
 
 dotenv.config();
 
@@ -44,6 +45,7 @@ app.get("/health/firebase", async (_req, res) => {
 
 // Endpoint presensi.
 app.use("/api/presensi", presensiRoutes);
+app.use("/api/tagihan", tagihanRoutes);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`LabTrack Backend berjalan di port ${PORT}`);
