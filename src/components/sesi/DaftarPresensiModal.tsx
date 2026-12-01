@@ -1,20 +1,20 @@
 import { useRekapSesi } from "@/context/SesiContext";
 import { formatJam } from "@/data/sesi";
 import {
-    formatTanggal,
-    hitungTerlambat,
-    type Sesi,
+  formatTanggal,
+  hitungTerlambat,
+  type Sesi,
 } from "@/services/sessionService";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useState } from "react";
 import {
-    ActivityIndicator,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 
 type Props = {
@@ -40,16 +40,15 @@ export default function DaftarPresensiModal({ sesi, onClose }: Props) {
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
-        <View style={styles.box}>
-          {sesi && <IsiModal sesi={sesi} onClose={onClose} />}
-        </View>
+        <View style={styles.box}>{sesi && <IsiModal sesi={sesi} onClose={onClose} />}</View>
       </View>
     </Modal>
   );
 }
 
 function IsiModal({ sesi, onClose }: { sesi: Sesi; onClose: () => void }) {
-  const { kehadiran, peserta, belumHadir, loading, error } = useRekapSesi(sesi);
+  const { kehadiran, peserta, belumHadir, loading, error } =
+    useRekapSesi(sesi);
   const [tab, setTab] = useState<Tab>("hadir");
 
   // Urut berdasarkan waktu presensi (yang paling awal di atas).

@@ -20,6 +20,7 @@ export default function AsprakLayout() {
         <Stack.Screen name="rekap" />
         <Stack.Screen name="izin" />
         <Stack.Screen name="lab" />
+        <Stack.Screen name="dashboard" />
       </Stack>
     </SesiProvider>
   );

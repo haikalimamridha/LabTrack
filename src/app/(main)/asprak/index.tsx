@@ -1,4 +1,3 @@
-
 import { useAuth } from "@/context/AuthContext";
 import { useSesi } from "@/context/SesiContext";
 
@@ -6,10 +5,7 @@ import AppBadge from "@/components/ui/appBadge";
 import AppCard from "@/components/ui/appCard";
 import AppSectionTitle from "@/components/ui/appSectionTitle";
 
-import {
-  Ionicons,
-  MaterialCommunityIcons,
-} from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -24,26 +20,22 @@ import {
   View,
 } from "react-native";
 
-import {
-  formatTanggal,
-  waktuMulaiSesi,
-} from "@/services/sessionService";
+import { formatTanggal, waktuMulaiSesi } from "@/services/sessionService";
 
-import { listenLaboratorium, type Laboratorium } from "@/services/laboratoriumService";
+import {
+  listenLaboratorium,
+  type Laboratorium,
+} from "@/services/laboratoriumService";
 
 export default function AsistenDashboard() {
   const router = useRouter();
   const { profile, logout } = useAuth();
 
-  const {
-    daftarSesi,
-    loading,
-    error,
-  } = useSesi();
+  const { daftarSesi, loading, error } = useSesi();
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [daftarLab, setDaftarLab] = useState<Laboratorium[]>([]);
-  
+
   useEffect(() => {
     const unsubscribe = listenLaboratorium(
       (data) => {
@@ -51,12 +43,11 @@ export default function AsistenDashboard() {
       },
       (error) => {
         console.error("Gagal memuat laboratorium:", error);
-      }
+      },
     );
 
     return unsubscribe;
   }, []);
-  
 
   // Data profil
   const namaAsisten = profile?.nama ?? "Asisten";
@@ -86,7 +77,7 @@ export default function AsistenDashboard() {
   const totalSesi = daftarSesi.length;
 
   const totalSesiMendatang = daftarSesi.filter(
-    (item) => item.status === "Belum Dibuka"
+    (item) => item.status === "Belum Dibuka",
   ).length;
 
   // Sesi terdekat
@@ -96,13 +87,9 @@ export default function AsistenDashboard() {
     .filter(
       (item) =>
         item.statusDb === "open" ||
-        (item.statusDb === "draft" &&
-          waktuMulaiSesi(item) >= sekarang)
+        (item.statusDb === "draft" && waktuMulaiSesi(item) >= sekarang),
     )
-    .sort(
-      (a, b) =>
-        waktuMulaiSesi(a) - waktuMulaiSesi(b)
-    )
+    .sort((a, b) => waktuMulaiSesi(a) - waktuMulaiSesi(b))
     .slice(0, 2);
 
   // Menu dashboard
@@ -131,6 +118,11 @@ export default function AsistenDashboard() {
       label: "Maps",
       icon: "map-marker-radius-outline" as const,
       onPress: () => router.push("/maps"),
+    },
+    {
+      label: "Dashboard",
+      icon: "view-dashboard-outline" as const,
+      onPress: () => router.push("/asprak/dashboard"),
     },
     {
       label: "Kelola Lab",
@@ -163,23 +155,13 @@ export default function AsistenDashboard() {
               onPress={() => router.push("/profile")}
               activeOpacity={0.85}
             >
-              <Ionicons
-                name="person"
-                size={25}
-                color="#FFFFFF"
-              />
+              <Ionicons name="person" size={25} color="#FFFFFF" />
             </TouchableOpacity>
 
-
             <View style={styles.headerTextCol}>
-              <Text style={styles.helloText}>
-                Halo, Asisten!
-              </Text>
+              <Text style={styles.helloText}>Halo, Asisten!</Text>
 
-              <Text
-                style={styles.userName}
-                numberOfLines={1}
-              >
+              <Text style={styles.userName} numberOfLines={1}>
                 {namaAsisten}
               </Text>
             </View>
@@ -187,9 +169,7 @@ export default function AsistenDashboard() {
             <TouchableOpacity
               style={styles.notifButton}
               activeOpacity={0.8}
-              onPress={() =>
-                router.push("/asprak/jadwal")
-              }
+              onPress={() => router.push("/asprak/jadwal")}
             >
               <Ionicons
                 name="notifications-outline"
@@ -202,51 +182,33 @@ export default function AsistenDashboard() {
 
         {/* BODY */}
         <View style={styles.body}>
-
           {/* RINGKASAN SESI */}
           <AppCard
-            gradientColors={[
-              "#39325E",
-              "#292542",
-              "#25213C",
-            ]}
+            gradientColors={["#39325E", "#292542", "#25213C"]}
             style={styles.summaryCard}
           >
             <AppSectionTitle title="Ringkasan Sesi" />
 
             <View style={styles.summaryStats}>
               <View style={styles.statItem}>
+                <Text style={styles.statValue}>{totalSesi}</Text>
 
-                <Text style={styles.statValue}>
-                  {totalSesi}
-                </Text>
-
-                <Text style={styles.statLabel}>
-                  Total Sesi
-                </Text>
+                <Text style={styles.statLabel}>Total Sesi</Text>
               </View>
 
               <View style={styles.statDivider} />
 
               <View style={styles.statItem}>
+                <Text style={styles.statValue}>{totalSesiMendatang}</Text>
 
-                <Text style={styles.statValue}>
-                  {totalSesiMendatang}
-                </Text>
-
-                <Text style={styles.statLabel}>
-                  Sesi Mendatang
-                </Text>
+                <Text style={styles.statLabel}>Sesi Mendatang</Text>
               </View>
             </View>
           </AppCard>
 
           {/* MENU UTAMA */}
           <AppCard
-            gradientColors={[
-              "#39325E",
-              "#292542",
-            ]}
+            gradientColors={["#39325E", "#292542"]}
             style={styles.menuCard}
           >
             <AppSectionTitle title="Menu Utama" />
@@ -272,9 +234,7 @@ export default function AsistenDashboard() {
                     />
                   </LinearGradient>
 
-                  <Text style={styles.menuLabel}>
-                    {item.label}
-                  </Text>
+                  <Text style={styles.menuLabel}>{item.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -282,19 +242,13 @@ export default function AsistenDashboard() {
 
           {/* SESI TERDEKAT */}
           <AppCard
-            gradientColors={[
-              "#39325E",
-              "#292542",
-              "#25213C",
-            ]}
+            gradientColors={["#39325E", "#292542", "#25213C"]}
             style={styles.nearestCard}
           >
             <AppSectionTitle
               title="Sesi Terdekat"
               actionLabel="Lihat Semua"
-              onActionPress={() =>
-                router.push("/asprak/sesi")
-              }
+              onActionPress={() => router.push("/asprak/sesi")}
             />
 
             {loading ? (
@@ -303,37 +257,24 @@ export default function AsistenDashboard() {
               </View>
             ) : error ? (
               <View style={styles.emptyBox}>
-                <Text style={styles.emptyTitle}>
-                  Gagal memuat sesi
-                </Text>
+                <Text style={styles.emptyTitle}>Gagal memuat sesi</Text>
 
-                <Text style={styles.emptyText}>
-                  {error}
-                </Text>
+                <Text style={styles.emptyText}>{error}</Text>
               </View>
             ) : sesiTerdekat.length === 0 ? (
               <View style={styles.emptyBox}>
-                <Ionicons
-                  name="calendar-outline"
-                  size={30}
-                  color="#77718F"
-                />
+                <Ionicons name="calendar-outline" size={30} color="#77718F" />
 
-                <Text style={styles.emptyTitle}>
-                  Belum Ada Sesi
-                </Text>
+                <Text style={styles.emptyTitle}>Belum Ada Sesi</Text>
 
                 <Text style={styles.emptyText}>
-                  Tidak ada sesi mendatang atau sesi
-                  yang sedang berlangsung.
+                  Tidak ada sesi mendatang atau sesi yang sedang berlangsung.
                 </Text>
               </View>
             ) : (
               sesiTerdekat.map((item, idx) => {
                 const statusVariant =
-                  item.status === "Sedang Berlangsung"
-                    ? "warning"
-                    : "primary";
+                  item.status === "Sedang Berlangsung" ? "warning" : "primary";
 
                 return (
                   <View
@@ -350,16 +291,10 @@ export default function AsistenDashboard() {
                         {item.kode || `Kelas ${item.kelas}`}
                       </Text>
 
-                      <AppBadge
-                        label={item.status}
-                        variant={statusVariant}
-                      />
+                      <AppBadge label={item.status} variant={statusVariant} />
                     </View>
 
-                    <Text
-                      style={styles.sessionName}
-                      numberOfLines={1}
-                    >
+                    <Text style={styles.sessionName} numberOfLines={1}>
                       {item.mataPraktikum}
                     </Text>
 
@@ -370,9 +305,7 @@ export default function AsistenDashboard() {
                         color="#AAA4C5"
                       />
 
-                      <Text style={styles.sessionMeta}>
-                        Kelas {item.kelas}
-                      </Text>
+                      <Text style={styles.sessionMeta}>Kelas {item.kelas}</Text>
                     </View>
 
                     <View style={styles.sessionMetaRow}>
@@ -383,17 +316,12 @@ export default function AsistenDashboard() {
                       />
 
                       <Text style={styles.sessionMeta}>
-                        {item.hari},{" "}
-                        {formatTanggal(item.tanggal)}
+                        {item.hari}, {formatTanggal(item.tanggal)}
                       </Text>
                     </View>
 
                     <View style={styles.sessionMetaRow}>
-                      <Ionicons
-                        name="time-outline"
-                        size={14}
-                        color="#AAA4C5"
-                      />
+                      <Ionicons name="time-outline" size={14} color="#AAA4C5" />
 
                       <Text style={styles.sessionMeta}>
                         {item.waktuMulai} - {item.waktuSelesai}
@@ -418,29 +346,17 @@ export default function AsistenDashboard() {
 
           {/* INFORMASI LAB */}
           <AppCard
-            gradientColors={[
-              "#39325E",
-              "#292542",
-            ]}
+            gradientColors={["#39325E", "#292542"]}
             style={styles.labCard}
           >
-
             <TouchableOpacity
               style={styles.labButton}
-              onPress={() =>
-                router.push("/asprak/lab")
-              }
+              onPress={() => router.push("/asprak/lab")}
               activeOpacity={0.8}
             >
-              <Text style={styles.labButtonText}>
-                Buka Kelola Lab
-              </Text>
+              <Text style={styles.labButtonText}>Buka Kelola Lab</Text>
 
-              <Ionicons
-                name="arrow-forward"
-                size={17}
-                color="#FFFFFF"
-              />
+              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
             </TouchableOpacity>
           </AppCard>
         </View>
