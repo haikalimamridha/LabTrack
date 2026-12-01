@@ -1,3 +1,4 @@
+
 import * as Location from "expo-location";
 
 export type ValidasiLokasi = {
@@ -13,10 +14,12 @@ export type HasilCekLokasi = {
   error?: string;
 };
 
-// Konfigurasi geofence FSM
-const LATITUDE_KAMPUS = -7.048724528393118;
-const LONGITUDE_KAMPUS = 110.44139395824047;
-const RADIUS_KAMPUS = 250;
+export type TargetGeofence = {
+  latitude: number;
+  longitude: number;
+  radiusMeter: number;
+  namaLokasi?: string;
+};
 
 const ACCURACY_MAKSIMAL = 30;
 const TOLERANSI_RADIUS = 5;
@@ -49,18 +52,21 @@ export function hitungJarakMeter(
   return R * c;
 }
 
-// Validasi posisi terhadap area kampus FSM
-export function validasiLokasiKampus(
+// Validasi posisi terhadap lokasi laboratorium
+export function validasiLokasi(
   latitudePraktikan: number,
   longitudePraktikan: number,
-  accuracyMeter: number
+  accuracyMeter: number,
+  target: TargetGeofence
 ): ValidasiLokasi {
   const jarakMeter = hitungJarakMeter(
     latitudePraktikan,
     longitudePraktikan,
-    LATITUDE_KAMPUS,
-    LONGITUDE_KAMPUS
+    target.latitude,
+    target.longitude
   );
+
+  const namaLokasi = target.namaLokasi ?? "laboratorium";
 
   if (accuracyMeter > ACCURACY_MAKSIMAL) {
     return {
@@ -71,21 +77,21 @@ export function validasiLokasiKampus(
     };
   }
 
-  if (jarakMeter <= RADIUS_KAMPUS) {
+  if (jarakMeter <= target.radiusMeter) {
     return {
       status: "valid",
       jarakMeter,
       accuracyMeter,
-      pesan: "Lokasi Anda berada dalam area FSM.",
+      pesan: `Lokasi Anda berada dalam area ${namaLokasi}.`,
     };
   }
 
-  if (jarakMeter <= RADIUS_KAMPUS + TOLERANSI_RADIUS) {
+  if (jarakMeter <= target.radiusMeter + TOLERANSI_RADIUS) {
     return {
       status: "retry_borderline",
       jarakMeter,
       accuracyMeter,
-      pesan: "Anda berada dekat batas area FSM. Silakan coba mengambil lokasi kembali.",
+      pesan: `Anda berada dekat batas area ${namaLokasi}. Silakan coba mengambil lokasi kembali.`,
     };
   }
 
@@ -93,12 +99,14 @@ export function validasiLokasiKampus(
     status: "outside",
     jarakMeter,
     accuracyMeter,
-    pesan: "Anda berada di luar area FSM.",
+    pesan: `Anda berada di luar area ${namaLokasi}.`,
   };
 }
 
 // Mengambil lokasi perangkat dan mengevaluasi geofence
-export async function cekLokasiKampus(): Promise<HasilCekLokasi> {
+export async function cekLokasi(
+  target: TargetGeofence
+): Promise<HasilCekLokasi> {
   try {
     const permission = await Location.requestForegroundPermissionsAsync();
 
@@ -122,17 +130,18 @@ export async function cekLokasiKampus(): Promise<HasilCekLokasi> {
       };
     }
 
-    const hasil = validasiLokasiKampus(
+    const hasil = validasiLokasi(
       latitude,
       longitude,
-      accuracy
+      accuracy,
+      target
     );
 
     return {
       berhasil: true,
       hasil,
     };
-  } catch (error) {
+  } catch {
     return {
       berhasil: false,
       error: "Gagal mendapatkan lokasi. Pastikan GPS Anda aktif dan coba kembali.",
@@ -140,11 +149,8 @@ export async function cekLokasiKampus(): Promise<HasilCekLokasi> {
   }
 }
 
-// Konfigurasi yang dapat digunakan UI untuk menampilkan batas
+// Konfigurasi umum validasi GPS
 export const konfigurasiGeofence = {
-  latitude: LATITUDE_KAMPUS,
-  longitude: LONGITUDE_KAMPUS,
-  radiusMeter: RADIUS_KAMPUS,
   accuracyMaksimal: ACCURACY_MAKSIMAL,
   toleransiMeter: TOLERANSI_RADIUS,
 };

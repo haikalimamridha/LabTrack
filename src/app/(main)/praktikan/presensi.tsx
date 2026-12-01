@@ -18,7 +18,7 @@ import { formatJam } from "@/data/sesi";
 import { formatTanggal, type Sesi } from "@/services/sessionService";
 
 import {
-  cekLokasiKampus,
+  cekLokasi,
   konfigurasiGeofence,
   type ValidasiLokasi,
 } from "@/services/locationService";
@@ -107,14 +107,28 @@ export default function PresensiScreen(){
   };
 
   const handleCekLokasi = async () => {
-    if (mengecekLokasi) return;
+    if (mengecekLokasi || !sesiDipilih) return;
+
+    const lab = daftarLab.find(
+      (item) => item.id === sesiDipilih.labId
+    );
+
+    if (!lab) {
+      setErrorLokasi("Laboratorium untuk sesi ini tidak ditemukan.");
+      return;
+    }
 
     setMengecekLokasi(true);
     setHasilLokasi(null);
     setErrorLokasi(null);
 
     try {
-      const response = await cekLokasiKampus();
+      const response = await cekLokasi({
+        latitude: lab.latitude,
+        longitude: lab.longitude,
+        radiusMeter: lab.radiusPresensiMeter,
+        namaLokasi: lab.nama,
+      });
 
       if (!response.berhasil || !response.hasil) {
         setErrorLokasi(response.error ?? "Gagal mendapatkan lokasi.");
@@ -538,20 +552,21 @@ export default function PresensiScreen(){
             </Text>
             
             <Text style={styles.locationSubtitle}>
-              Pastikan kamu berada di area FSM sebelum melakukan presensi.
+              Pastikan kamu berada di area laboratorium sesuai sesi praktikum.
             </Text>
             
             <View style={styles.locationInfoRow}>
-              <Text style={styles.locationLabel}>Batas area FSM</Text>
+              <Text style={styles.locationLabel}>Batas area lab</Text>
               <Text style={styles.locationValue}>
-                {konfigurasiGeofence.radiusMeter} meter
+                {daftarLab.find((lab) => lab.id === sesiDipilih?.labId)
+                ?.radiusPresensiMeter ?? "-"} meter
               </Text>
             </View>
             
             {hasilLokasi && (
               <>
                 <View style={styles.locationInfoRow}>
-                  <Text style={styles.locationLabel}>Jarak dari pusat FSM</Text>
+                  <Text style={styles.locationLabel}>Jarak dari lab</Text>
                   <Text style={styles.locationValue}>
                     {Math.round(hasilLokasi.jarakMeter)} meter
                   </Text>
@@ -623,7 +638,7 @@ export default function PresensiScreen(){
           </View>
           
           <Text style={styles.modalHint}>
-            Untuk praktikum offline, presensi hanya dapat dilakukan setelah lokasi berhasil diverifikasi berada dalam area FSM. 
+            Untuk praktikum offline, presensi hanya dapat dilakukan setelah lokasi berhasil diverifikasi berada dalam area lab. 
           </Text>
 
             <View style={styles.modalActions}>
