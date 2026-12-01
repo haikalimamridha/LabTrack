@@ -96,32 +96,28 @@ service cloud.firestore {
     // Presensi (FR-04, FR-18). ID dokumen = sesiId_uid
     // Validasi status sesi open & pencegahan presensi ganda
     // ---------------------------------------------------------------
+
     match /attendance/{id} {
-      // Baca satu dokumen (listener tombol presensi). Dipisah dari "list"
-      // karena dokumen yang belum ada tidak punya resource.data.
+      // Asprak dapat membaca detail presensi.
+      // Praktikan hanya dapat membaca presensi miliknya.
       allow get: if isAsprak()
-        || (signedIn() && id.matches('.*_' + request.auth.uid));
+        || (
+          signedIn()
+          && id.matches('.*_' + request.auth.uid)
+        );
 
-      // Query (rekap asprak / riwayat praktikan)
+      // Query rekap asprak dan riwayat praktikan.
       allow list: if isAsprak()
-        || (signedIn() && resource.data.uid == request.auth.uid);
+        || (
+          signedIn()
+          && resource.data.uid == request.auth.uid
+        );
 
-      // Praktikan: hanya untuk dirinya, sesi sedang open, dan sesi di kelasnya.
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(
-             ['sessionId', 'kelasId', 'mataPraktikumId', 'uid', 'nama', 'nim', 'status', 'createdAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'hadir'
-        && request.resource.data.createdAt == request.time
-        && id == request.resource.data.sessionId + '_' + request.auth.uid
-        && sesiData(request.resource.data.sessionId).status == 'open'
-        && sesiData(request.resource.data.sessionId).kelasId == myProfile().kelasId
-        && request.resource.data.kelasId == sesiData(request.resource.data.sessionId).kelasId;
-
-      // Asprak (mis. mencatat izin yang disetujui, koordinasi dengan Levi).
+      // Hanya asprak yang boleh membuat presensi langsung.
+      // Praktikan harus melalui backend agar validasi denda dijalankan.
       allow create: if isAsprak();
 
-      // Praktikan tidak boleh mengubah/menghapus -> presensi ganda otomatis ditolak.
+      // Hanya asprak yang boleh mengubah atau menghapus presensi.
       allow update, delete: if isAsprak();
     }
 
