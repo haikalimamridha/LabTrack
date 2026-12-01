@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import express from "express";
 
 import { db } from "./config/firebase.js";
+import midtransWebhookRoutes from "./routes/midtransWebhookRoutes";
 import presensiRoutes from "./routes/presensiRoutes.js";
 import tagihanRoutes from "./routes/tagihanRoutes";
 
@@ -43,9 +44,10 @@ app.get("/health/firebase", async (_req, res) => {
   }
 });
 
-// Endpoint presensi.
+// Endpoint
 app.use("/api/presensi", presensiRoutes);
 app.use("/api/tagihan", tagihanRoutes);
+app.use("/api/midtrans/webhook", midtransWebhookRoutes);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`LabTrack Backend berjalan di port ${PORT}`);
