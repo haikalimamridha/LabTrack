@@ -33,6 +33,9 @@ const LABEL_STATUS: Record<StatusDb, StatusSesi> = {
 
 export type Hasil = { ok: boolean; pesan: string };
 
+/** Toleransi keterlambatan bawaan (menit) bila sesi belum punya pengaturan sendiri. */
+export const GRACE_DEFAULT_MENIT = 10;
+
 export type Sesi = {
   id: string; // ID dokumen Firestore (sebelumnya number)
   kelasId: string;
@@ -41,7 +44,7 @@ export type Sesi = {
   kode: string; // opsional, kosong jika tidak ada
   kelas: string; // kode/nama kelas untuk tampilan, contoh "A"
   scheduleId: string | null;
-  labId: string; 
+  labId: string;
   tanggal: string; // YYYY-MM-DD
   hari: string;
   waktuMulai: string;
@@ -54,6 +57,8 @@ export type Sesi = {
   closedAt: Date | null;
   modePraktikum: ModePraktikum;
   radiusPresensi: number;
+  startAt: Date | null; // waktu mulai sesi (patokan keterlambatan)
+  gracePeriodMinutes: number; // toleransi keterlambatan (menit)
 };
 
 export type SesiInput = {
@@ -63,13 +68,14 @@ export type SesiInput = {
   kelas: string;
   kode?: string;
   scheduleId?: string | null;
-  labId: string; 
+  labId: string;
   tanggal: string;
   hari: string;
   waktuMulai: string;
   waktuSelesai: string;
   modePraktikum?: ModePraktikum;
   radiusPresensi?: number;
+  gracePeriodMinutes?: number;
   waktu?: string;
   ruangan?: string;
 };
@@ -81,11 +87,12 @@ export type Jadwal = {
   mataPraktikum: string;
   kode: string;
   kelas: string;
-  labId: string; 
+  labId: string;
   hari: string;
   waktuMulai: string;
   waktuSelesai: string;
-  asisten: string;
+  asisten: string; // nama asprak (tampilan), diisi dari akun yang login
+  asprakUid?: string; // uid asprak pembuat/penanggung jawab jadwal
 };
 
 export type JadwalInput = Omit<Jadwal, "id">;
@@ -119,8 +126,11 @@ const toDate = (v: unknown): Date | null =>
 function toSesi(id: string, d: Data): Sesi {
   const statusDb = (d.status as StatusDb) ?? "draft";
   const waktuMulai = d.waktuMulai ?? (d.waktu ? d.waktu.split(" - ")[0] : "");
-  const waktuSelesai = d.waktuSelesai ?? (d.waktu ? d.waktu.split(" - ")[1] : "");
-  const waktu = d.waktu ?? (waktuMulai && waktuSelesai ? `${waktuMulai} - ${waktuSelesai}` : "");
+  const waktuSelesai =
+    d.waktuSelesai ?? (d.waktu ? d.waktu.split(" - ")[1] : "");
+  const waktu =
+    d.waktu ??
+    (waktuMulai && waktuSelesai ? `${waktuMulai} - ${waktuSelesai}` : "");
 
   return {
     id,
@@ -143,6 +153,9 @@ function toSesi(id: string, d: Data): Sesi {
     closedAt: toDate(d.closedAt),
     modePraktikum: d.modePraktikum ?? "offline",
     radiusPresensi: d.radiusPresensi ?? 100,
+    // Sesi lama belum punya startAt: hitung dari tanggal + waktu mulai.
+    startAt: toDate(d.startAt) ?? hitungStartAt(d.tanggal ?? "", waktuMulai),
+    gracePeriodMinutes: d.gracePeriodMinutes ?? GRACE_DEFAULT_MENIT,
   };
 }
 
@@ -159,6 +172,7 @@ function toJadwal(id: string, d: Data): Jadwal {
     waktuMulai: d.waktuMulai ?? "",
     waktuSelesai: d.waktuSelesai ?? "",
     asisten: d.asisten ?? "",
+    asprakUid: d.asprakUid ?? undefined,
   };
 }
 
@@ -211,14 +225,33 @@ export const waktuMulaiSesi = (item: Sesi) => {
   const [tahun, bulan, hari] = item.tanggal.split("-").map(Number);
   const [jam, menit] = item.waktuMulai.split(":").map(Number);
 
-  return new Date(
-    tahun,
-    bulan - 1,
-    hari,
-    jam,
-    menit
-  ).getTime();
+  return new Date(tahun, bulan - 1, hari, jam, menit).getTime();
 };
+
+/** Date waktu mulai dari tanggal "YYYY-MM-DD" dan waktu "HH:mm". null jika format salah. */
+export function hitungStartAt(
+  tanggal: string,
+  waktuMulai: string,
+): Date | null {
+  const [tahun, bulan, hari] = tanggal.split("-").map(Number);
+  const [jam, menit] = waktuMulai.split(":").map(Number);
+  if (![tahun, bulan, hari, jam, menit].every(Number.isFinite)) return null;
+  return new Date(tahun, bulan - 1, hari, jam, menit);
+}
+
+/**
+ * Terlambat bila presensi SETELAH akhir masa toleransi (startAt + grace).
+ * Presensi tepat di akhir toleransi dihitung tepat waktu (pakai ">", bukan ">=").
+ * hadirAt harus waktu server (createdAt), bukan jam perangkat.
+ */
+export function hitungTerlambat(
+  hadirAt: Date,
+  sesi: Pick<Sesi, "startAt" | "gracePeriodMinutes">,
+): boolean {
+  if (!sesi.startAt) return false;
+  const batas = sesi.startAt.getTime() + sesi.gracePeriodMinutes * 60_000;
+  return hadirAt.getTime() > batas;
+}
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -369,6 +402,8 @@ export const buatSesi = (input: SesiInput) =>
     scheduleId: input.scheduleId ?? null,
     modePraktikum: input.modePraktikum ?? "offline",
     radiusPresensi: input.radiusPresensi ?? 100,
+    startAt: hitungStartAt(input.tanggal, input.waktuMulai),
+    gracePeriodMinutes: input.gracePeriodMinutes ?? GRACE_DEFAULT_MENIT,
     status: "draft" satisfies StatusDb,
     createdAt: serverTimestamp(),
   });

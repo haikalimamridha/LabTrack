@@ -1,3 +1,4 @@
+import DaftarPresensiModal from "@/components/sesi/DaftarPresensiModal";
 import BackButton from "@/components/ui/backButton";
 import { useSesi } from "@/context/SesiContext";
 import {
@@ -37,6 +38,7 @@ export default function SesiScreen() {
 
   const [filterAktif, setFilterAktif] = useState("Semua");
   const [sesiQR, setSesiQR] = useState<Sesi | null>(null);
+  const [sesiPresensi, setSesiPresensi] = useState<Sesi | null>(null);
 
   // Form ubah sesi
   const [sesiUbah, setSesiUbah] = useState<Sesi | null>(null);
@@ -439,7 +441,7 @@ export default function SesiScreen() {
                   </LinearGradient>
                 </TouchableOpacity>
               )}
-              
+
               {/* Tombol Tampilkan QR (fitur presensi-qr) */}
               {item.statusDb === "open" && (
                 <TouchableOpacity
@@ -452,6 +454,21 @@ export default function SesiScreen() {
               )}
 
               {/* ACTION */}
+              {/* Tombol Daftar Presensi (sesi berlangsung / selesai) */}
+              {item.statusDb !== "draft" && (
+                <TouchableOpacity
+                  style={styles.presensiButton}
+                  activeOpacity={0.8}
+                  onPress={() => setSesiPresensi(item)}
+                >
+                  <MaterialCommunityIcons
+                    name="account-check-outline"
+                    size={17}
+                    color="#B99AFF"
+                  />
+                  <Text style={styles.presensiButtonText}>Lihat Presensi</Text>
+                </TouchableOpacity>
+              )}
               <View style={styles.actionRow}>
                 {item.statusDb === "draft" && (
                   <TouchableOpacity
@@ -680,6 +697,11 @@ export default function SesiScreen() {
           </View>
         </View>
       </Modal>
+      {/* Modal Daftar Presensi */}
+      <DaftarPresensiModal
+        sesi={sesiPresensi}
+        onClose={() => setSesiPresensi(null)}
+      />
       {/* Modal QR Presensi */}
       <Modal
         visible={sesiQR !== null}
@@ -691,26 +713,18 @@ export default function SesiScreen() {
           <View style={styles.qrBox}>
             <Text style={styles.qrTitle}>QR Presensi</Text>
 
-            <Text style={styles.qrSubject}>
-              {sesiQR?.mataPraktikum}
-            </Text>
+            <Text style={styles.qrSubject}>{sesiQR?.mataPraktikum}</Text>
 
-            <Text style={styles.qrClass}>
-              Kelas {sesiQR?.kelas}
-            </Text>
+            <Text style={styles.qrClass}>Kelas {sesiQR?.kelas}</Text>
 
             {sesiQR && (
               <View style={styles.qrContainer}>
-                <QRCode
-                  value={sesiQR.id}
-                  size={220}
-                />
+                <QRCode value={sesiQR.id} size={220} />
               </View>
             )}
 
             <Text style={styles.qrHint}>
-              Praktikan dapat memindai QR Code ini
-              untuk melakukan presensi.
+              Praktikan dapat memindai QR Code ini untuk melakukan presensi.
             </Text>
 
             <TouchableOpacity
@@ -718,9 +732,7 @@ export default function SesiScreen() {
               activeOpacity={0.8}
               onPress={() => setSesiQR(null)}
             >
-              <Text style={styles.qrCloseButtonText}>
-                Tutup
-              </Text>
+              <Text style={styles.qrCloseButtonText}>Tutup</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1329,6 +1341,25 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
 
+  presensiButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: "#342E50",
+    borderWidth: 1,
+    borderColor: "#49415F",
+    borderRadius: 10,
+    paddingVertical: 12,
+    marginTop: 8,
+  },
+
+  presensiButtonText: {
+    color: "#B99AFF",
+    fontSize: 13,
+    fontWeight: "bold",
+  },
+
   qrOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.65)",
@@ -1399,5 +1430,5 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "bold",
-  }, 
+  },
 });

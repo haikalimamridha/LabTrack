@@ -31,6 +31,7 @@ import {
   getMataPraktikumAktif,
   type MataPraktikum,
 } from "@/services/mataPraktikumService";
+import { notifikasiJadwalBerubah } from "@/services/notificationService";
 import {
   HARI,
   buatJadwal,
@@ -41,7 +42,6 @@ import {
   type Jadwal,
   type JadwalInput,
 } from "@/services/sessionService";
-import { notifikasiJadwalBerubah } from "@/services/notificationService";
 
 // ---------------------------------------------------------------------------
 // Helper
@@ -131,12 +131,7 @@ function Chip({
       disabled={disabled}
       onPress={onPress}
     >
-      {aktif && (
-        <MaterialCommunityIcons
-          size={14}
-          color="#FFFFFF"
-        />
-      )}
+      {aktif && <MaterialCommunityIcons size={14} color="#FFFFFF" />}
 
       <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
         {label}
@@ -205,7 +200,9 @@ export default function JadwalScreen() {
   // Pembuatan sesi
   const [jadwalSesi, setJadwalSesi] = useState<Jadwal | null>(null);
   const [membuat, setMembuat] = useState(false);
-  const [modePraktikum, setModePraktikum] = useState<"offline" | "online">("offline");
+  const [modePraktikum, setModePraktikum] = useState<"offline" | "online">(
+    "offline",
+  );
   const [tanggalDipilih, setTanggalDipilih] = useState<string | null>(null);
 
   // Memuat pilihan kelas dan mata praktikum
@@ -216,21 +213,15 @@ export default function JadwalScreen() {
       .then(([kelas, mk]) => {
         if (!aktif) return;
 
-        setDaftarKelas(
-          [...kelas].sort((a, b) => a.kode.localeCompare(b.kode))
-        );
+        setDaftarKelas([...kelas].sort((a, b) => a.kode.localeCompare(b.kode)));
 
-        setDaftarMk(
-          [...mk].sort((a, b) => a.nama.localeCompare(b.nama))
-        );
+        setDaftarMk([...mk].sort((a, b) => a.nama.localeCompare(b.nama)));
       })
       .catch((e) => {
         console.error("Gagal memuat pilihan form:", e);
 
         if (aktif) {
-          setPilihanError(
-            "Gagal memuat pilihan kelas dan mata praktikum."
-          );
+          setPilihanError("Gagal memuat pilihan kelas dan mata praktikum.");
         }
       });
 
@@ -251,7 +242,7 @@ export default function JadwalScreen() {
         console.error("Gagal memuat laboratorium:", error);
         setLabError("Gagal memuat daftar laboratorium.");
         setLabLoading(false);
-      }
+      },
     );
 
     return unsubscribe;
@@ -271,12 +262,12 @@ export default function JadwalScreen() {
             hari: item.hari,
             waktuMulai: item.waktuMulai,
             waktuSelesai: item.waktuSelesai,
-            asisten: item.asisten || profile?.nama || "",
+            asisten: profile?.nama ?? item.asisten ?? "",
           }
         : {
             ...FORM_KOSONG,
             asisten: profile?.nama ?? "",
-          }
+          },
     );
 
     setFormTampil(true);
@@ -292,7 +283,8 @@ export default function JadwalScreen() {
 
     const waktuMulai = form.waktuMulai.trim();
     const waktuSelesai = form.waktuSelesai.trim();
-    const asisten = form.asisten.trim();
+    // Nama asprak selalu diambil dari akun yang login, bukan dari input manual.
+    const asisten = profile?.nama?.trim() ?? "";
 
     let pesan: string | null = null;
 
@@ -300,7 +292,8 @@ export default function JadwalScreen() {
     else if (!mk) pesan = "Pilih mata praktikum terlebih dahulu.";
     else if (!lab) pesan = "Pilih laboratorium terlebih dahulu.";
     else if (!HARI.includes(form.hari)) pesan = "Pilih hari terlebih dahulu.";
-    else if (!asisten) pesan = "Nama asisten wajib diisi.";
+    else if (!asisten || !profile?.uid)
+      pesan = "Profil asprak tidak ditemukan. Silakan login ulang.";
 
     if (pesan || !kelas || !mk || !lab) {
       setFormError(pesan);
@@ -318,6 +311,7 @@ export default function JadwalScreen() {
       waktuMulai,
       waktuSelesai,
       asisten,
+      asprakUid: profile?.uid,
     };
 
     setMenyimpan(true);
@@ -337,7 +331,7 @@ export default function JadwalScreen() {
       console.error("Gagal menyimpan jadwal:", e);
 
       setFormError(
-        pesanError(e, "Kamu tidak punya izin untuk menyimpan jadwal.")
+        pesanError(e, "Kamu tidak punya izin untuk menyimpan jadwal."),
       );
     } finally {
       setMenyimpan(false);
@@ -362,20 +356,18 @@ export default function JadwalScreen() {
 
               Alert.alert(
                 "Gagal",
-                pesanError(e, "Kamu tidak punya izin untuk menghapus jadwal.")
+                pesanError(e, "Kamu tidak punya izin untuk menghapus jadwal."),
               );
             }
           },
         },
-      ]
+      ],
     );
   };
 
   // Mengecek sesi yang sudah dibuat
   const sudahAda = (jadwalId: string, tanggal: string) =>
-    daftarSesi.some(
-      (s) => s.scheduleId === jadwalId && s.tanggal === tanggal
-    );
+    daftarSesi.some((s) => s.scheduleId === jadwalId && s.tanggal === tanggal);
 
   // Membuat sesi dari jadwal
   const buatSesiDari = async (item: Jadwal, tanggal: string) => {
@@ -385,7 +377,7 @@ export default function JadwalScreen() {
     if (!item.labId) {
       Alert.alert(
         "Laboratorium Belum Dipilih",
-        "Jadwal ini belum terhubung ke laboratorium. Ubah jadwal terlebih dahulu."
+        "Jadwal ini belum terhubung ke laboratorium. Ubah jadwal terlebih dahulu.",
       );
       return;
     }
@@ -396,7 +388,7 @@ export default function JadwalScreen() {
     if (!lab) {
       Alert.alert(
         "Laboratorium Tidak Tersedia",
-        "Laboratorium pada jadwal ini tidak ditemukan atau sudah tidak aktif. Silakan ubah jadwal dan pilih laboratorium aktif."
+        "Laboratorium pada jadwal ini tidak ditemukan atau sudah tidak aktif. Silakan ubah jadwal dan pilih laboratorium aktif.",
       );
       return;
     }
@@ -426,7 +418,7 @@ export default function JadwalScreen() {
 
         Alert.alert(
           "Berhasil",
-          `Sesi ${formatTanggal(tanggal)} dibuat di ${lab.nama}. Buka sesinya dari tab Sesi.`
+          `Sesi ${formatTanggal(tanggal)} dibuat di ${lab.nama}. Buka sesinya dari tab Sesi.`,
         );
       } else {
         Alert.alert("Gagal", hasil.pesan);
@@ -491,11 +483,7 @@ export default function JadwalScreen() {
             activeOpacity={0.8}
             onPress={() => bukaForm()}
           >
-            <MaterialCommunityIcons
-              name="plus"
-              size={20}
-              color="#FFFFFF"
-            />
+            <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
             <Text style={styles.addButtonText}>Tambah</Text>
           </TouchableOpacity>
         </View>
@@ -544,9 +532,7 @@ export default function JadwalScreen() {
 
                   <View style={styles.cardHeading}>
                     <Text style={styles.subject}>{item.mataPraktikum}</Text>
-                    <Text style={styles.classText}>
-                      Kelas {item.kelas}
-                    </Text>
+                    <Text style={styles.classText}>Kelas {item.kelas}</Text>
                   </View>
 
                   {item.kode ? (
@@ -580,7 +566,9 @@ export default function JadwalScreen() {
                     />
                     <View style={styles.infoContent}>
                       <Text style={styles.infoLabel}>Waktu</Text>
-                      <Text style={styles.infoValue}>{item.waktuMulai} - {item.waktuSelesai}</Text>
+                      <Text style={styles.infoValue}>
+                        {item.waktuMulai} - {item.waktuSelesai}
+                      </Text>
                     </View>
                   </View>
 
@@ -693,9 +681,7 @@ export default function JadwalScreen() {
                   style={styles.emptyButton}
                   onPress={() => bukaForm()}
                 >
-                  <Text style={styles.emptyButtonText}>
-                    + Tambah Jadwal
-                  </Text>
+                  <Text style={styles.emptyButtonText}>+ Tambah Jadwal</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -706,7 +692,6 @@ export default function JadwalScreen() {
       {/* ================================================================ */}
       {/* MODAL TAMBAH / UBAH JADWAL */}
       {/* ================================================================ */}
-
 
       {/* MODAL FORM JADWAL */}
       <Modal
@@ -763,9 +748,7 @@ export default function JadwalScreen() {
                     key={k.id}
                     label={`Kelas ${k.kode}`}
                     aktif={form.kelasId === k.id}
-                    onPress={() =>
-                      setForm({ ...form, kelasId: k.id })
-                    }
+                    onPress={() => setForm({ ...form, kelasId: k.id })}
                   />
                 ))}
               </View>
@@ -784,9 +767,7 @@ export default function JadwalScreen() {
                     key={m.id}
                     label={m.nama}
                     aktif={form.mataPraktikumId === m.id}
-                    onPress={() =>
-                      setForm({ ...form, mataPraktikumId: m.id })
-                    }
+                    onPress={() => setForm({ ...form, mataPraktikumId: m.id })}
                   />
                 ))}
               </View>
@@ -816,9 +797,7 @@ export default function JadwalScreen() {
                       key={lab.id}
                       label={lab.nama}
                       aktif={form.labId === lab.id}
-                      onPress={() =>
-                        setForm({ ...form, labId: lab.id })
-                      }
+                      onPress={() => setForm({ ...form, labId: lab.id })}
                     />
                   ))}
                 </View>
@@ -834,21 +813,17 @@ export default function JadwalScreen() {
               {form.labId !== "" && (
                 <View style={styles.labInfoBox}>
                   {(() => {
-                    const lab = daftarLab.find(
-                      (l) => l.id === form.labId
-                    );
+                    const lab = daftarLab.find((l) => l.id === form.labId);
 
                     if (!lab) return null;
 
                     return (
                       <>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.labInfoName}>
-                            {lab.nama}
-                          </Text>
+                          <Text style={styles.labInfoName}>{lab.nama}</Text>
                           <Text style={styles.labInfoDetail}>
-                            Gedung {lab.gedung} · Lantai {lab.lantai} ·
-                            Radius presensi {lab.radiusPresensiMeter} meter
+                            Gedung {lab.gedung} · Lantai {lab.lantai} · Radius
+                            presensi {lab.radiusPresensiMeter} meter
                           </Text>
                         </View>
                       </>
@@ -888,9 +863,7 @@ export default function JadwalScreen() {
                 type="mulai"
                 value={form.waktuMulai}
                 endTime={form.waktuSelesai}
-                onChange={(value) =>
-                  setForm({ ...form, waktuMulai: value })
-                }
+                onChange={(value) => setForm({ ...form, waktuMulai: value })}
               />
 
               <Text style={styles.inputLabel}>Waktu Selesai *</Text>
@@ -899,20 +872,20 @@ export default function JadwalScreen() {
                 type="selesai"
                 value={form.waktuSelesai}
                 startTime={form.waktuMulai}
-                onChange={(value) =>
-                  setForm({ ...form, waktuSelesai: value })
-                }
+                onChange={(value) => setForm({ ...form, waktuSelesai: value })}
               />
 
               {/* ASISTEN */}
-              <FormInput
-                label="Nama Asisten"
-                value={form.asisten}
-                onChangeText={(t) =>
-                  setForm({ ...form, asisten: t })
-                }
-                placeholder="Masukkan nama asisten"
-              />
+              <Text style={styles.inputLabel}>Nama Asisten</Text>
+              <View style={styles.readonlyBox}>
+                <MaterialCommunityIcons
+                  name="account-outline"
+                  size={18}
+                  color="#A6A2BA"
+                />
+                <Text style={styles.readonlyText}>{profile?.nama ?? "-"}</Text>
+                <Text style={styles.readonlyHint}>Otomatis dari akun</Text>
+              </View>
 
               {/* ERROR */}
               {formError && (
@@ -986,9 +959,7 @@ export default function JadwalScreen() {
             activeOpacity={1}
             onPress={() => {}}
           >
-            <Text style={styles.dropdownTitle}>
-              Pilih Hari Praktikum
-            </Text>
+            <Text style={styles.dropdownTitle}>Pilih Hari Praktikum</Text>
 
             {HARI.map((hari) => {
               const terpilih = form.hari === hari;
@@ -1028,8 +999,6 @@ export default function JadwalScreen() {
         </TouchableOpacity>
       </Modal>
 
-
-
       {/* ================================================================ */}
       {/* MODAL BUAT SESI */}
       {/* ================================================================ */}
@@ -1068,9 +1037,7 @@ export default function JadwalScreen() {
             </View>
 
             {/* Title */}
-            <Text style={styles.modalTitle}>
-              Buat Sesi Praktikum
-            </Text>
+            <Text style={styles.modalTitle}>Buat Sesi Praktikum</Text>
 
             <Text style={styles.modalSubtitle}>
               Pilih tanggal pertemuan untuk membuat sesi praktikum.
@@ -1101,9 +1068,8 @@ export default function JadwalScreen() {
                 />
 
                 <Text style={styles.sessionLabName}>
-                  {daftarLab.find(
-                    (lab) => lab.id === jadwalSesi?.labId
-                  )?.nama ?? "Laboratorium tidak tersedia"}
+                  {daftarLab.find((lab) => lab.id === jadwalSesi?.labId)
+                    ?.nama ?? "Laboratorium tidak tersedia"}
                 </Text>
               </View>
 
@@ -1133,9 +1099,7 @@ export default function JadwalScreen() {
             </View>
 
             {/* Pilihan Tanggal */}
-            <Text style={styles.fieldLabel}>
-              Pilih Tanggal Pertemuan
-            </Text>
+            <Text style={styles.fieldLabel}>Pilih Tanggal Pertemuan</Text>
 
             <View style={styles.dateList}>
               <ScrollView
@@ -1162,18 +1126,18 @@ export default function JadwalScreen() {
                           <MaterialCommunityIcons
                             name={
                               ada
-                              ? "check-circle"
-                              : tanggalDipilih === t
-                              ? "check-circle"
-                              : "calendar"
+                                ? "check-circle"
+                                : tanggalDipilih === t
+                                  ? "check-circle"
+                                  : "calendar"
                             }
                             size={20}
                             color={
                               ada
-                              ? "#69D9A3"
-                              : tanggalDipilih === t
-                              ? "#D8B4FE"
-                              : "#B99AFF"
+                                ? "#69D9A3"
+                                : tanggalDipilih === t
+                                  ? "#D8B4FE"
+                                  : "#B99AFF"
                             }
                           />
                         </View>
@@ -1184,9 +1148,7 @@ export default function JadwalScreen() {
                           </Text>
 
                           <Text style={styles.dateStatus}>
-                            {ada
-                              ? "Sesi sudah dibuat"
-                              : "Belum ada sesi"}
+                            {ada ? "Sesi sudah dibuat" : "Belum ada sesi"}
                           </Text>
                         </View>
 
@@ -1202,63 +1164,83 @@ export default function JadwalScreen() {
                       </TouchableOpacity>
                     );
                   })}
-                  {/* Mode Praktikum */}
-                  <View style={{ marginTop: 16 }}>
-                    <Text style={{ color: "#DDD6EF", fontSize: 12, fontWeight: "600" }}>Mode Praktikum</Text>
+                {/* Mode Praktikum */}
+                <View style={{ marginTop: 16 }}>
+                  <Text
+                    style={{
+                      color: "#DDD6EF",
+                      fontSize: 12,
+                      fontWeight: "600",
+                    }}
+                  >
+                    Mode Praktikum
+                  </Text>
 
-                    <View style={{ flexDirection: "row", gap: 12, marginTop: 10 }}>
-                      <TouchableOpacity
-                        onPress={() => setModePraktikum("offline")}
+                  <View
+                    style={{ flexDirection: "row", gap: 12, marginTop: 10 }}
+                  >
+                    <TouchableOpacity
+                      onPress={() => setModePraktikum("offline")}
+                      style={{
+                        flex: 1,
+                        padding: 14,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor:
+                          modePraktikum === "offline" ? "#B99AFF" : "#444",
+                        backgroundColor:
+                          modePraktikum === "offline"
+                            ? "#40315E"
+                            : "transparent",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text
                         style={{
-                          flex: 1,
-                          padding: 14,
-                          borderRadius: 12,
-                          borderWidth: 1,
-                          borderColor: modePraktikum === "offline" ? "#B99AFF" : "#444",
-                          backgroundColor: modePraktikum === "offline" ? "#40315E" : "transparent",
-                          alignItems: "center",
+                          color:
+                            modePraktikum === "offline" ? "#D8B4FE" : "#FFF",
+                          fontWeight: "600",
                         }}
                       >
-                        <Text
-                          style={{
-                            color: modePraktikum === "offline" ? "#D8B4FE" : "#FFF",
-                            fontWeight: "600",
-                          }}
-                        >
-                          Offline
-                        </Text>
-                      </TouchableOpacity>
+                        Offline
+                      </Text>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        onPress={() => setModePraktikum("online")}
+                    <TouchableOpacity
+                      onPress={() => setModePraktikum("online")}
+                      style={{
+                        flex: 1,
+                        padding: 14,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor:
+                          modePraktikum === "online" ? "#B99AFF" : "#444",
+                        backgroundColor:
+                          modePraktikum === "online"
+                            ? "#40315E"
+                            : "transparent",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text
                         style={{
-                          flex: 1,
-                          padding: 14,
-                          borderRadius: 12,
-                          borderWidth: 1,
-                          borderColor: modePraktikum === "online" ? "#B99AFF" : "#444",
-                          backgroundColor: modePraktikum === "online" ? "#40315E" : "transparent",
-                          alignItems: "center",
+                          color:
+                            modePraktikum === "online" ? "#D8B4FE" : "#FFF",
+                          fontWeight: "600",
                         }}
                       >
-                        <Text
-                          style={{
-                            color: modePraktikum === "online" ? "#D8B4FE" : "#FFF",
-                            fontWeight: "600",
-                          }}
-                        >
-                          Online
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
+                        Online
+                      </Text>
+                    </TouchableOpacity>
                   </View>
+                </View>
               </ScrollView>
             </View>
 
             {/* Helper */}
             <Text style={styles.helperText}>
-              Sesi akan langsung dibuat setelah tanggal dipilih.
-              Tanggal dengan tanda centang sudah memiliki sesi.
+              Sesi akan langsung dibuat setelah tanggal dipilih. Tanggal dengan
+              tanda centang sudah memiliki sesi.
             </Text>
 
             {/* Footer */}
@@ -1281,9 +1263,7 @@ export default function JadwalScreen() {
                 {membuat ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.cancelButtonText}>
-                    Buat Sesi
-                  </Text>
+                  <Text style={styles.cancelButtonText}>Buat Sesi</Text>
                 )}
               </TouchableOpacity>
 
@@ -1296,15 +1276,12 @@ export default function JadwalScreen() {
                   setModePraktikum("offline");
                 }}
               >
-                <Text style={styles.cancelButtonText}>
-                  Tutup
-                </Text>
+                <Text style={styles.cancelButtonText}>Tutup</Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
-
     </View>
   );
 }
@@ -2001,6 +1978,19 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 4,
   },
+  readonlyBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#2A2540",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+    borderWidth: 1,
+    borderColor: "#49415F",
+  },
+  readonlyText: { flex: 1, color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+  readonlyHint: { color: "#A6A2BA", fontSize: 10 },
   inputLabel: {
     color: "#DDD6EF",
     fontSize: 12,
@@ -2095,6 +2085,4 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     backgroundColor: "#40315E",
   },
-
 });
-
