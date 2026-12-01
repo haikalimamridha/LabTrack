@@ -92,6 +92,17 @@ service cloud.firestore {
       allow delete: if isAsprak();
     }
 
+    // TAGIHAN KETERLAMBATAN
+    match /tagihan/{tagihanId} {
+      // Asprak dapat membaca seluruh tagihan.
+      // Praktikan hanya dapat membaca tagihan miliknya.
+      allow get, list: if isAsprak()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      // Semua penulisan tagihan hanya melalui backend.
+      allow create, update, delete: if false;
+    }
+
     // ---------------------------------------------------------------
     // Presensi (FR-04, FR-18). ID dokumen = sesiId_uid
     // Validasi status sesi open & pencegahan presensi ganda

@@ -1,14 +1,11 @@
-
 import cors from "cors";
-import dotenv from "dotenv";
+import "dotenv/config";
 import express from "express";
 
 import { db } from "./config/firebase.js";
 import midtransWebhookRoutes from "./routes/midtransWebhookRoutes";
 import presensiRoutes from "./routes/presensiRoutes.js";
 import tagihanRoutes from "./routes/tagihanRoutes";
-
-dotenv.config();
 
 const app = express();
 

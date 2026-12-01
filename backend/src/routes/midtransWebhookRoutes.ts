@@ -1,3 +1,4 @@
+
 import { createHash, timingSafeEqual } from "crypto";
 import { Router } from "express";
 import { FieldValue } from "firebase-admin/firestore";
@@ -30,7 +31,7 @@ router.post("/", async (req, res) => {
       fraud_status,
     } = body;
 
-    // 1. Validasi data wajib dari Midtrans
+    // 1. Validasi data wajib
     if (
       !order_id ||
       !status_code ||
@@ -68,6 +69,8 @@ router.post("/", async (req, res) => {
       timingSafeEqual(receivedBuffer, expectedBuffer);
 
     if (!signatureValid) {
+      console.error("Signature webhook tidak valid:", order_id);
+
       return res.status(401).json({
         success: false,
         message: "Signature notifikasi tidak valid.",
@@ -81,10 +84,16 @@ router.post("/", async (req, res) => {
       .limit(1)
       .get();
 
+    // Test Notification atau transaksi yang tidak terkait LabTrack
     if (tagihanQuery.empty) {
-      return res.status(404).json({
-        success: false,
-        message: "Tagihan untuk transaksi ini tidak ditemukan.",
+      console.log(
+        "Notifikasi valid, tetapi tidak ada tagihan LabTrack:",
+        order_id
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: "Notifikasi valid diterima. Tidak ada tagihan LabTrack terkait.",
       });
     }
 
@@ -108,7 +117,7 @@ router.post("/", async (req, res) => {
       statusBaru = "failed";
     }
 
-    // Status lain, misalnya refund, tidak mengubah status tagihan.
+    // Status lain tidak mengubah tagihan
     if (!statusBaru) {
       return res.status(200).json({
         success: true,
@@ -116,7 +125,7 @@ router.post("/", async (req, res) => {
       });
     }
 
-    // 5. Update tagihan secara transaksional dan idempotent
+    // 5. Update tagihan secara transaksional
     await db.runTransaction(async (transaction) => {
       const tagihanSnap = await transaction.get(tagihanRef);
 
@@ -126,12 +135,12 @@ router.post("/", async (req, res) => {
 
       const tagihan = tagihanSnap.data()!;
 
-      // Pastikan nominal transaksi sesuai tagihan
+      // Pastikan nominal transaksi sesuai
       if (Number(gross_amount) !== Number(tagihan.nominal)) {
         throw new Error("NOMINAL_MISMATCH");
       }
 
-      // Pembayaran yang sudah sukses tidak boleh diturunkan statusnya
+      // Jangan menurunkan status pembayaran yang sudah sukses
       if (tagihan.status === "success") {
         return;
       }
