@@ -1,13 +1,12 @@
-
-import { firestore } from "@/config/firebase";
 import {
-    addDoc,
-    collection,
-    deleteDoc,
-    doc,
-    onSnapshot,
-    updateDoc,
-} from "@react-native-firebase/firestore";
+  listenSemuaLaboratorium,
+  tambahLaboratorium,
+  ubahLaboratorium,
+  hapusLaboratorium,
+  nonaktifkanLaboratorium,
+  aktifkanLaboratorium,
+  type Laboratorium,
+} from "@/services/laboratoriumService";
 
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -30,19 +29,6 @@ import {
 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 
-type Lab = {
-  id: string;
-  nama: string;
-  kode: string;
-  gedung: string;
-  lantai: number;
-  latitude: number;
-  longitude: number;
-  radius: number;
-  deskripsi: string;
-  aktif: boolean;
-};
-
 type LabForm = {
   nama: string;
   kode: string;
@@ -51,6 +37,7 @@ type LabForm = {
   latitude: string;
   longitude: string;
   radius: string;
+  gracePeriodMenit: string;
   deskripsi: string;
   aktif: boolean;
 };
@@ -63,6 +50,7 @@ const initialForm: LabForm = {
   latitude: "",
   longitude: "",
   radius: "",
+  gracePeriodMenit: "10",
   deskripsi: "",
   aktif: true,
 };
@@ -70,7 +58,7 @@ const initialForm: LabForm = {
 export default function KelolaLabScreen() {
   const router = useRouter();
 
-  const [labs, setLabs] = useState<Lab[]>([]);
+  const [labs, setLabs] = useState<Laboratorium[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -80,39 +68,22 @@ export default function KelolaLabScreen() {
   const [form, setForm] = useState<LabForm>(initialForm);
 
   // Mengambil seluruh data laboratorium secara realtime
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      collection(firestore, "laboratorium"),
-      (snapshot) => {
-        const data: Lab[] = snapshot.docs.map((item) => {
-          const lab = item.data();
+  // MENGAMBIL SEMUA DATA LABORATORIUM SECARA REALTIME
+useEffect(() => {
+  const unsubscribe = listenSemuaLaboratorium(
+    (data) => {
+      setLabs(data);
+      setLoading(false);
+    },
+    (error) => {
+      console.error("Gagal mengambil data lab:", error);
+      setLoading(false);
+      Alert.alert("Error", "Gagal mengambil data laboratorium.");
+    }
+  );
 
-          return {
-            id: item.id,
-            nama: lab.nama ?? "",
-            kode: lab.kode ?? "",
-            gedung: lab.gedung ?? "",
-            lantai: Number(lab.lantai ?? 0),
-            latitude: Number(lab.latitude ?? 0),
-            longitude: Number(lab.longitude ?? 0),
-            radius: Number(lab.radiusPresensiMeter ?? 0),
-            deskripsi: lab.deskripsi ?? "",
-            aktif: lab.aktif ?? true,
-          };
-        });
-
-        setLabs(data);
-        setLoading(false);
-      },
-      (error) => {
-        console.error("Gagal mengambil data lab:", error);
-        setLoading(false);
-        Alert.alert("Error", "Gagal mengambil data laboratorium.");
-      }
-    );
-
-    return unsubscribe;
-  }, []);
+  return unsubscribe;
+}, []);
 
   // Filter pencarian
   const filteredLabs = labs.filter((lab) => {
@@ -141,7 +112,7 @@ export default function KelolaLabScreen() {
   };
 
   // Membuka modal edit lab
-  const handleEdit = (lab: Lab) => {
+  const handleEdit = (lab: Laboratorium) => {
     setEditingId(lab.id);
 
     setForm({
@@ -151,8 +122,9 @@ export default function KelolaLabScreen() {
       lantai: String(lab.lantai),
       latitude: String(lab.latitude),
       longitude: String(lab.longitude),
-      radius: String(lab.radius),
-      deskripsi: lab.deskripsi,
+      radius: String(lab.radiusPresensiMeter),
+      gracePeriodMenit: String(lab.gracePeriodMenit ?? 10),
+      deskripsi: lab.deskripsi ?? "",
       aktif: lab.aktif,
     });
 
@@ -160,6 +132,7 @@ export default function KelolaLabScreen() {
   };
 
   // Menyimpan data lab
+  // MENYIMPAN DATA LABORATORIUM
   const handleSave = async () => {
     const {
       nama,
@@ -169,6 +142,7 @@ export default function KelolaLabScreen() {
       latitude,
       longitude,
       radius,
+      gracePeriodMenit,
       deskripsi,
       aktif,
     } = form;
@@ -179,8 +153,9 @@ export default function KelolaLabScreen() {
       !gedung.trim() ||
       !lantai.trim() ||
       !latitude.trim() ||
+      !longitude.trim() ||
       !radius.trim() ||
-      !longitude.trim()
+      !gracePeriodMenit.trim()
     ) {
       Alert.alert("Validasi", "Mohon lengkapi seluruh data yang wajib diisi.");
       return;
@@ -190,19 +165,26 @@ export default function KelolaLabScreen() {
     const parsedLatitude = Number(latitude);
     const parsedLongitude = Number(longitude);
     const parsedRadius = Number(radius);
+    const parsedGracePeriod = Number(gracePeriodMenit);
 
     if (
       !Number.isInteger(parsedLantai) ||
       parsedLantai < 0 ||
-      parsedRadius < 0 ||
       !Number.isFinite(parsedLatitude) ||
       !Number.isFinite(parsedLongitude) ||
       parsedLatitude < -90 ||
       parsedLatitude > 90 ||
       parsedLongitude < -180 ||
-      parsedLongitude > 180
+      parsedLongitude > 180 ||
+      !Number.isFinite(parsedRadius) ||
+      parsedRadius <= 0 ||
+      !Number.isInteger(parsedGracePeriod) ||
+      parsedGracePeriod < 0
     ) {
-      Alert.alert("Validasi", "Periksa kembali lantai, radius, dan koordinat laboratorium.");
+      Alert.alert(
+        "Validasi",
+        "Periksa kembali lantai, koordinat, radius, dan grace period."
+      );
       return;
     }
 
@@ -213,7 +195,8 @@ export default function KelolaLabScreen() {
       lantai: parsedLantai,
       latitude: parsedLatitude,
       longitude: parsedLongitude,
-      radius: radius.trim(),
+      radiusPresensiMeter: parsedRadius,
+      gracePeriodMenit: parsedGracePeriod,
       deskripsi: deskripsi.trim(),
       aktif,
     };
@@ -222,14 +205,11 @@ export default function KelolaLabScreen() {
       setSaving(true);
 
       if (editingId) {
-        await updateDoc(
-          doc(firestore, "laboratorium", editingId),
-          payload
-        );
+        await ubahLaboratorium(editingId, payload);
 
         Alert.alert("Berhasil", "Data laboratorium berhasil diperbarui.");
       } else {
-        await addDoc(collection(firestore, "laboratorium"), payload);
+        await tambahLaboratorium(payload);
 
         Alert.alert("Berhasil", "Laboratorium berhasil ditambahkan.");
       }
@@ -246,7 +226,7 @@ export default function KelolaLabScreen() {
   };
 
   // Menghapus laboratorium
-  const handleDelete = (lab: Lab) => {
+  const handleDelete = (lab: Laboratorium) => {
     Alert.alert(
       "Hapus Laboratorium",
       `Apakah kamu yakin ingin menghapus ${lab.nama}?`,
@@ -260,8 +240,8 @@ export default function KelolaLabScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              await deleteDoc(doc(firestore, "laboratorium", lab.id));
-
+              await hapusLaboratorium(lab.id);
+  
               Alert.alert("Berhasil", "Laboratorium berhasil dihapus.");
             } catch (error) {
               console.error("Gagal menghapus lab:", error);
@@ -635,6 +615,16 @@ export default function KelolaLabScreen() {
                 keyboardType="decimal-pad"
                 value={form.radius}
                 onChangeText={(value) => updateForm("radius", value)}
+              />
+
+              <Text style={styles.inputLabel}>Grace Period (menit) *</Text>
+              <TextInput
+              style={styles.input}
+              placeholder="Contoh: 10"
+              placeholderTextColor="#89839F"
+              keyboardType="number-pad"
+              value={form.gracePeriodMenit}
+              onChangeText={(value) => updateForm("gracePeriodMenit", value)}
               />
 
               <Text style={styles.inputLabel}>Deskripsi</Text>

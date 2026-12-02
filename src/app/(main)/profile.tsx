@@ -33,7 +33,9 @@ export default function ProfileScreen() {
   const role =
     profile?.role === "asprak"
       ? "Asisten Praktikum"
-      : "Praktikan";
+      : profile?.role === "aslab"
+        ? "Asisten Laboratorium"
+        : "Praktikan";
 
   const handleLogout = () => {
     Alert.alert(

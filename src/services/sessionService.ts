@@ -565,7 +565,6 @@ export async function catatKehadiran(
       sesiId: sesi.id,
     }),
   });
-
   const result = await response.json();
 
   if (!response.ok) {
@@ -576,4 +575,3 @@ export async function catatKehadiran(
 
   return result;
 }
-

@@ -31,6 +31,8 @@ export default function MainLayout() {
             nestedRoute === "index") ||
           (currentRoute.name === "asprak" &&
             nestedRoute === "index") ||
+          (currentRoute.name === "aslab" &&
+            nestedRoute === "index") ||
           currentRoute.name === "profile";
 
         if (!showTabBar) return null;
@@ -40,6 +42,7 @@ export default function MainLayout() {
     >
       <Tabs.Screen name="praktikan" />
       <Tabs.Screen name="asprak" />
+      <Tabs.Screen name="aslab" />
       <Tabs.Screen name="profile" />
       <Tabs.Screen name="maps" />
     </Tabs>

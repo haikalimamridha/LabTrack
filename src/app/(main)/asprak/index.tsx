@@ -343,6 +343,7 @@ export default function AsistenDashboard() {
               })
             )}
           </AppCard>
+<<<<<<< HEAD
 
           {/* INFORMASI LAB */}
           <AppCard
@@ -359,6 +360,8 @@ export default function AsistenDashboard() {
               <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
             </TouchableOpacity>
           </AppCard>
+=======
+>>>>>>> 0981f8d73874fd97aaeee571b308c2efd862b207
         </View>
       </ScrollView>
     </View>
