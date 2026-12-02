@@ -13,7 +13,7 @@ import {
   pesanError,
   subscribeKehadiranSesi,
   subscribePesertaKelas,
-  subscribeSesi,
+  subscribeSesiAsprak,
   tutupSesiDb,
   ubahSesiDb,
   type Hasil,
@@ -77,8 +77,8 @@ export function SesiProvider({ children }: { children: ReactNode }) {
     }
 
     setLoading(true);
-    const stop = subscribeSesi(
-      null,
+    const stop = subscribeSesiAsprak(
+      uid,
       (data) => {
         setDaftarSesi(data);
         setLoading(false);

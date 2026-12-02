@@ -44,7 +44,7 @@ export type Sesi = {
   kode: string; // opsional, kosong jika tidak ada
   kelas: string; // kode/nama kelas untuk tampilan, contoh "A"
   scheduleId: string | null;
-  labId: string;
+  labId: string; 
   tanggal: string; // YYYY-MM-DD
   hari: string;
   waktuMulai: string;
@@ -68,7 +68,7 @@ export type SesiInput = {
   kelas: string;
   kode?: string;
   scheduleId?: string | null;
-  labId: string;
+  labId: string; 
   tanggal: string;
   hari: string;
   waktuMulai: string;
@@ -76,6 +76,7 @@ export type SesiInput = {
   modePraktikum?: ModePraktikum;
   radiusPresensi?: number;
   gracePeriodMinutes?: number;
+  asprakIds?: string[]; // uid asprak penanggung jawab sesi
   waktu?: string;
   ruangan?: string;
 };
@@ -87,7 +88,7 @@ export type Jadwal = {
   mataPraktikum: string;
   kode: string;
   kelas: string;
-  labId: string;
+  labId: string; 
   hari: string;
   waktuMulai: string;
   waktuSelesai: string;
@@ -126,11 +127,8 @@ const toDate = (v: unknown): Date | null =>
 function toSesi(id: string, d: Data): Sesi {
   const statusDb = (d.status as StatusDb) ?? "draft";
   const waktuMulai = d.waktuMulai ?? (d.waktu ? d.waktu.split(" - ")[0] : "");
-  const waktuSelesai =
-    d.waktuSelesai ?? (d.waktu ? d.waktu.split(" - ")[1] : "");
-  const waktu =
-    d.waktu ??
-    (waktuMulai && waktuSelesai ? `${waktuMulai} - ${waktuSelesai}` : "");
+  const waktuSelesai = d.waktuSelesai ?? (d.waktu ? d.waktu.split(" - ")[1] : "");
+  const waktu = d.waktu ?? (waktuMulai && waktuSelesai ? `${waktuMulai} - ${waktuSelesai}` : "");
 
   return {
     id,
@@ -225,14 +223,17 @@ export const waktuMulaiSesi = (item: Sesi) => {
   const [tahun, bulan, hari] = item.tanggal.split("-").map(Number);
   const [jam, menit] = item.waktuMulai.split(":").map(Number);
 
-  return new Date(tahun, bulan - 1, hari, jam, menit).getTime();
+  return new Date(
+    tahun,
+    bulan - 1,
+    hari,
+    jam,
+    menit
+  ).getTime();
 };
 
 /** Date waktu mulai dari tanggal "YYYY-MM-DD" dan waktu "HH:mm". null jika format salah. */
-export function hitungStartAt(
-  tanggal: string,
-  waktuMulai: string,
-): Date | null {
+export function hitungStartAt(tanggal: string, waktuMulai: string): Date | null {
   const [tahun, bulan, hari] = tanggal.split("-").map(Number);
   const [jam, menit] = waktuMulai.split(":").map(Number);
   if (![tahun, bulan, hari, jam, menit].every(Number.isFinite)) return null;
@@ -315,6 +316,23 @@ export function subscribeJadwal(
   );
 }
 
+/** Hanya jadwal milik asprak ini (FR-11). */
+export function subscribeJadwalAsprak(
+  uid: string,
+  cb: (data: Jadwal[]) => void,
+  onError: (e: Error) => void,
+): Unsubscribe {
+  const q = query(
+    collection(firestore, "schedules"),
+    where("asprakUid", "==", uid),
+  );
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => toJadwal(d.id, d.data()))),
+    onError,
+  );
+}
+
 /**
  * Listener jadwal berdasarkan laboratorium.
  */
@@ -361,6 +379,28 @@ export function subscribeSesi(
 ): Unsubscribe {
   const col = collection(firestore, "sessions");
   const q = kelasId ? query(col, where("kelasId", "==", kelasId)) : query(col);
+  return onSnapshot(
+    q,
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => toSesi(d.id, d.data()))
+          .sort((a, b) => b.tanggal.localeCompare(a.tanggal)),
+      ),
+    onError,
+  );
+}
+
+/** Hanya sesi yang menjadi tanggung jawab asprak ini (FR-11). */
+export function subscribeSesiAsprak(
+  uid: string,
+  cb: (data: Sesi[]) => void,
+  onError: (e: Error) => void,
+): Unsubscribe {
+  const q = query(
+    collection(firestore, "sessions"),
+    where("asprakIds", "array-contains", uid),
+  );
   return onSnapshot(
     q,
     (snap) =>

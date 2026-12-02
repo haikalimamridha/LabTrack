@@ -5,6 +5,7 @@ import {
   HARI,
   pesanError,
   subscribeJadwal,
+  subscribeJadwalAsprak,
   type Jadwal,
 } from "@/services/sessionService";
 
@@ -14,7 +15,7 @@ const urutkan = (a: Jadwal, b: Jadwal) =>
 /**
  * Jadwal real-time.
  * - praktikan: hanya jadwal kelasnya sendiri
- * - asprak: semua jadwal
+ * - asprak: hanya jadwal yang menjadi tanggung jawabnya (asprakUid)
  */
 export function useJadwal() {
   const { profile } = useAuth();
@@ -40,18 +41,20 @@ export function useJadwal() {
 
     setLoading(true);
 
-    const stop = subscribeJadwal(
-      role === "asprak" ? null : kelasId,
-      (data) => {
-        setJadwal([...data].sort(urutkan));
-        setLoading(false);
-      },
-      (e) => {
-        console.error("Listener jadwal gagal:", e);
-        setError(pesanError(e, "Kamu tidak punya akses ke data jadwal."));
-        setLoading(false);
-      },
-    );
+    const onData = (data: Jadwal[]) => {
+      setJadwal([...data].sort(urutkan));
+      setLoading(false);
+    };
+    const onError = (e: Error) => {
+      console.error("Listener jadwal gagal:", e);
+      setError(pesanError(e, "Kamu tidak punya akses ke data jadwal."));
+      setLoading(false);
+    };
+
+    const stop =
+      role === "asprak"
+        ? subscribeJadwalAsprak(uid, onData, onError)
+        : subscribeJadwal(kelasId, onData, onError);
 
     return stop;
   }, [uid, role, kelasId, tanpaKelas]);

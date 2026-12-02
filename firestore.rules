@@ -15,31 +15,42 @@ service cloud.firestore {
     function isAsprak() {
       return signedIn() && myProfile().role == 'asprak';
     }
+    // Role baru dari Anggota 1. Aman dipakai sebelum role itu ada.
+    function isAslab() {
+      return signedIn() && myProfile().role == 'aslab';
+    }
+    function isStaff() {
+      return isAsprak() || isAslab();
+    }
+    // TODO: setelah role Aslab siap, ganti menjadi `return isAslab();` (FR-14).
+    function isLabManager() {
+      return isAsprak() || isAslab();
+    }
     function sesiData(sesiId) {
       return get(/databases/$(database)/documents/sessions/$(sesiId)).data;
     }
+    // Asprak yang bertanggung jawab atas sesi tertentu (atau Aslab).
+    function pegangSesi(sesiId) {
+      return isAslab()
+        || (isAsprak() && request.auth.uid in sesiData(sesiId).get('asprakIds', []));
+    }
 
     // ---------------------------------------------------------------
-    // users (Haikal)
+    // users
     // ---------------------------------------------------------------
     match /users/{userId} {
-
-      // Profil sendiri, atau asprak (dibutuhkan untuk daftar peserta di rekap).
       allow read: if signedIn()
-                  && (request.auth.uid == userId || isAsprak());
+                  && (request.auth.uid == userId || isStaff());
 
-      // Pengguna hanya boleh membuat profil dengan role praktikan.
       allow create: if request.auth != null
                     && request.auth.uid == userId
                     && request.resource.data.uid == userId
                     && request.resource.data.role == 'praktikan';
 
-      // Pengguna tidak boleh mengubah role miliknya sendiri.
       allow update: if request.auth != null
                     && request.auth.uid == userId
                     && request.resource.data.role == resource.data.role;
 
-      // Pengguna tidak boleh menghapus profil.
       allow delete: if false;
     }
 
@@ -51,94 +62,108 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------
-    // Laboratorium (FR-06, FR-18)
-    // Hanya asisten yang bisa menambah, mengubah, dan menghapus lab.
+    // Laboratorium & mata praktikum
     // ---------------------------------------------------------------
     match /laboratorium/{labId} {
       allow read: if signedIn();
-      allow write: if isAsprak();
+      allow write: if isLabManager();
     }
 
     match /labs/{labId} {
       allow read: if signedIn();
-      allow write: if isAsprak();
+      allow write: if isLabManager();
     }
 
-    // ---------------------------------------------------------------
-    // mataPraktikum
-    // ---------------------------------------------------------------
     match /mataPraktikum/{id} {
       allow read: if signedIn();
-      allow write: if isAsprak();
+      allow write: if isLabManager();
     }
 
     // ---------------------------------------------------------------
-    // Jadwal
+    // Jadwal: tulis hanya oleh asprak pemilik jadwal (asprakUid) atau Aslab.
     // ---------------------------------------------------------------
     match /schedules/{id} {
-      allow read: if isAsprak()
+      allow read: if isStaff()
         || (signedIn() && resource.data.kelasId == myProfile().kelasId);
-      allow create, update, delete: if isAsprak();
+
+      allow create: if isAslab()
+        || (isAsprak() && request.resource.data.asprakUid == request.auth.uid);
+
+      allow update: if isAslab()
+        || (isAsprak()
+            && resource.data.get('asprakUid', '') == request.auth.uid
+            && request.resource.data.asprakUid == request.auth.uid);
+
+      allow delete: if isAslab()
+        || (isAsprak() && resource.data.get('asprakUid', '') == request.auth.uid);
     }
 
     // ---------------------------------------------------------------
-    // Sesi
+    // Sesi: tulis hanya oleh asprak yang tercantum di asprakIds (atau Aslab).
     // ---------------------------------------------------------------
     match /sessions/{id} {
-      allow read: if isAsprak()
+      allow read: if isStaff()
         || (signedIn() && resource.data.kelasId == myProfile().kelasId);
-      allow create, update: if isAsprak()
-        && request.resource.data.status in ['draft', 'open', 'closed'];
-      allow delete: if isAsprak();
+
+      allow create: if request.resource.data.status in ['draft', 'open', 'closed']
+        && (isAslab()
+            || (isAsprak()
+                && request.resource.data.asprakIds is list
+                && request.auth.uid in request.resource.data.asprakIds));
+
+      allow update: if request.resource.data.status in ['draft', 'open', 'closed']
+        && (isAslab()
+            || (isAsprak()
+                && request.auth.uid in resource.data.get('asprakIds', [])));
+
+      allow delete: if isAslab()
+        || (isAsprak() && request.auth.uid in resource.data.get('asprakIds', []));
     }
 
     // ---------------------------------------------------------------
-    // Presensi (FR-04, FR-18). ID dokumen = sesiId_uid
-    // Validasi status sesi open & pencegahan presensi ganda
+    // TAGIHAN KETERLAMBATAN (Anggota 3)
+    // ---------------------------------------------------------------
+    match /tagihan/{tagihanId} {
+      allow get, list: if isStaff()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      // Semua penulisan tagihan hanya melalui backend.
+      allow create, update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Presensi. ID dokumen = sesiId_uid
+    // Presensi praktikan dibuat melalui backend (validasi + denda).
     // ---------------------------------------------------------------
     match /attendance/{id} {
-      // Baca satu dokumen (listener tombol presensi). Dipisah dari "list"
-      // karena dokumen yang belum ada tidak punya resource.data.
-      allow get: if isAsprak()
+      allow get: if isStaff()
         || (signedIn() && id.matches('.*_' + request.auth.uid));
 
-      // Query (rekap asprak / riwayat praktikan)
-      allow list: if isAsprak()
+      allow list: if isStaff()
         || (signedIn() && resource.data.uid == request.auth.uid);
 
-      // Praktikan: hanya untuk dirinya, sesi sedang open, dan sesi di kelasnya.
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(
-             ['sessionId', 'kelasId', 'mataPraktikumId', 'uid', 'nama', 'nim', 'status', 'createdAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.status == 'hadir'
-        && request.resource.data.createdAt == request.time
-        && id == request.resource.data.sessionId + '_' + request.auth.uid
-        && sesiData(request.resource.data.sessionId).status == 'open'
-        && sesiData(request.resource.data.sessionId).kelasId == myProfile().kelasId
-        && request.resource.data.kelasId == sesiData(request.resource.data.sessionId).kelasId;
+      // Asprak pemegang sesi (mis. mencatat izin yang disetujui).
+      allow create: if pegangSesi(request.resource.data.sessionId)
+        && request.resource.data.status in ['hadir', 'izin']
+        && request.resource.data.createdAt == request.time;
 
-      // Asprak (mis. mencatat izin yang disetujui, koordinasi dengan Levi).
-      allow create: if isAsprak();
+      // Izin tidak boleh diubah menjadi hadir (FR-16).
+      allow update: if pegangSesi(resource.data.sessionId)
+        && !(resource.data.status == 'izin' && request.resource.data.status == 'hadir');
 
-      // Praktikan tidak boleh mengubah/menghapus -> presensi ganda otomatis ditolak.
-      allow update, delete: if isAsprak();
+      allow delete: if pegangSesi(resource.data.sessionId);
     }
 
     // ---------------------------------------------------------------
-    // Pengajuan Izin dan AI (Levi) - FR-07, FR-08, FR-09, FR-10, FR-11
+    // Pengajuan Izin
     // ---------------------------------------------------------------
     match /izin/{izinId} {
-      // Baca detail izin tunggal
-      allow get: if isAsprak()
+      allow get: if isStaff()
         || (signedIn() && resource.data.uid == request.auth.uid);
 
-      // Query daftar permohonan izin (rekap asprak / riwayat izin praktikan)
-      allow list: if isAsprak()
+      allow list: if isStaff()
         || (signedIn() && resource.data.uid == request.auth.uid);
 
-      // Praktikan: hanya boleh mengajukan untuk akunnya sendiri dengan status awal 'pending'
-      // dan sesi praktikum harus sesuai dengan kelas praktikan
       allow create: if isAsprak() || (
         signedIn()
         && request.resource.data.uid == request.auth.uid
@@ -148,11 +173,10 @@ service cloud.firestore {
         && sesiData(request.resource.data.sesiId).kelasId == myProfile().kelasId
       );
 
-      // Hanya Asisten (Asprak) yang berhak menerima / menolak permohonan izin
-      allow update: if isAsprak()
+      // Hanya asprak pemegang sesi yang boleh menerima / menolak.
+      allow update: if pegangSesi(resource.data.sesiId)
         && request.resource.data.status in ['pending', 'disetujui', 'ditolak'];
 
-      // Praktikan hanya boleh membatalkan izin miliknya sendiri yang masih berstatus 'pending'
       allow delete: if isAsprak() || (
         signedIn()
         && resource.data.uid == request.auth.uid
@@ -161,19 +185,15 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------
-    // Token Notifikasi FCM (Levi) - FR-15, FR-18
-    // Token notifikasi hanya boleh dibaca dan ditulis oleh pemiliknya sendiri.
+    // Notifikasi
     // ---------------------------------------------------------------
     match /notificationTokens/{userId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
-    // ---------------------------------------------------------------
-    // Antrean Push Notification (Levi) - FR-12, FR-13, FR-14
-    // ---------------------------------------------------------------
     match /notificationQueue/{queueId} {
       allow create: if signedIn();
-      allow read, update, delete: if isAsprak();
+      allow read, update, delete: if isStaff();
     }
   }
 }
