@@ -45,3 +45,8 @@ example
 
 #firebase config files
 google-services.json
+
+# Firebase credentials
+backend/credentials/
+**/serviceAccountKey.json
+**/*firebase-adminsdk*.json

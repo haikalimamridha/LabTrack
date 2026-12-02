@@ -102,6 +102,11 @@ export default function Index() {
       onPress: () => router.push("/maps"),
     },
     {
+      label: "Tagihan",
+      icon: "receipt-text-outline" as const,
+      onPress: () => router.push("/praktikan/tagihan"),
+    },
+    {
       label: "Riwayat",
       icon: "history" as const,
       onPress: () => router.push("/praktikan/riwayat"),

@@ -11,7 +11,6 @@ import {
   pesanError,
   subscribeKehadiranSaya,
   subscribeSesi,
-  type Hasil,
   type Sesi,
 } from "../services/sessionService";
 import { useAuth } from "./AuthContext";
@@ -21,7 +20,14 @@ export type Presensi = {
   waktuHadir: string; // ISO string
 };
 
-export type HasilPresensi = Hasil;
+export type HasilPresensi = {
+  ok: boolean;
+  pesan: string;
+  terlambat?: boolean;
+  nominalDenda?: number;
+  tagihanId?: string | null;
+  waktuHadir?: string;
+};
 
 type PresensiContextType = {
   daftarSesi: Sesi[];
@@ -102,7 +108,10 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
   const sudahPresensi = (sesiId: string) =>
     riwayat.some((r) => r.sesiId === sesiId);
 
-  const lakukanPresensi = async (sesiId: string): Promise<HasilPresensi> => {
+
+  const lakukanPresensi = async (
+    sesiId: string
+  ): Promise<HasilPresensi> => {
     if (!profile) {
       return { ok: false, pesan: "Kamu belum login." };
     }
@@ -112,9 +121,14 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
     if (!sesi) {
       return { ok: false, pesan: "Sesi tidak ditemukan." };
     }
+
     if (sesi.statusDb !== "open") {
-      return { ok: false, pesan: "Presensi gagal: sesi tidak sedang dibuka." };
+      return {
+        ok: false,
+        pesan: "Presensi gagal: sesi tidak sedang dibuka.",
+      };
     }
+
     if (sudahPresensi(sesiId)) {
       return {
         ok: false,
@@ -123,10 +137,19 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      await catatKehadiran(sesi, profile);
-      return { ok: true, pesan: "Presensi berhasil dicatat!" };
+      const hasil = await catatKehadiran(sesi, profile);
+
+      return {
+        ok: true,
+        pesan: hasil.message ?? "Presensi berhasil dicatat!",
+        terlambat: hasil.data?.terlambat ?? false,
+        nominalDenda: hasil.data?.nominalDenda ?? 0,
+        tagihanId: hasil.data?.tagihanId ?? null,
+        waktuHadir: hasil.data?.waktuHadir,
+      };
     } catch (e) {
       console.error("Presensi gagal:", e);
+
       return {
         ok: false,
         pesan: pesanError(
@@ -136,6 +159,7 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
       };
     }
   };
+
 
   return (
     <PresensiContext.Provider

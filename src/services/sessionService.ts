@@ -7,12 +7,14 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
-  where,
+  where
 } from "@react-native-firebase/firestore";
 
-import { firestore } from "@/config/firebase";
+import { API_BASE_URL } from "@/config/api";
+import { getIdToken } from "@react-native-firebase/auth";
+
+import { auth, firestore } from "@/config/firebase";
 import type { UserProfile } from "@/context/AuthContext";
 
 // ---------------------------------------------------------------------------
@@ -285,15 +287,21 @@ export function waktuValid(w: string): boolean {
   return h2 * 60 + m2 > h1 * 60 + m1;
 }
 
-/** Ubah error Firebase menjadi pesan yang ramah untuk pengguna. */
 export function pesanError(
   e: unknown,
   pesanDitolak = "Akses ditolak.",
 ): string {
-  const code = (e as { code?: string } | null)?.code ?? "";
+  const error = e as { code?: string; message?: string } | null;
+  const code = error?.code ?? "";
+
   if (code.includes("permission-denied")) return pesanDitolak;
-  if (code.includes("unavailable") || code.includes("network"))
+
+  if (code.includes("unavailable") || code.includes("network")) {
     return "Tidak dapat terhubung ke server. Periksa koneksi internet.";
+  }
+
+  if (error?.message) return error.message;
+
   return "Terjadi kesalahan. Coba lagi.";
 }
 
@@ -533,22 +541,39 @@ export function subscribePesertaKelas(
   );
 }
 
-/**
- * Mencatat presensi. ID dokumen = `${sesiId}_${uid}`, sehingga presensi kedua
- * menjadi UPDATE pada dokumen yang sama dan ditolak oleh Security Rules.
- */
-export function catatKehadiran(
+
+export async function catatKehadiran(
   sesi: Sesi,
-  profile: Pick<UserProfile, "uid" | "nama" | "nim">,
+  _profile: UserProfile
 ) {
-  return setDoc(doc(firestore, "attendance", `${sesi.id}_${profile.uid}`), {
-    sessionId: sesi.id,
-    kelasId: sesi.kelasId,
-    mataPraktikumId: sesi.mataPraktikumId,
-    uid: profile.uid,
-    nama: profile.nama,
-    nim: profile.nim,
-    status: "hadir",
-    createdAt: serverTimestamp(),
+  const currentUser = auth.currentUser;
+
+  if (!currentUser) {
+    throw new Error('Pengguna belum login.');
+  }
+
+  // Ambil Firebase ID Token untuk autentikasi backend.
+  const token = await getIdToken(currentUser);
+
+  const response = await fetch(`${API_BASE_URL}/api/presensi`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      sesiId: sesi.id,
+    }),
   });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      result.message || 'Gagal mencatat presensi.'
+    );
+  }
+
+  return result;
 }
+

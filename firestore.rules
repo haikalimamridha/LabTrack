@@ -120,6 +120,17 @@ service cloud.firestore {
         || (isAsprak() && request.auth.uid in resource.data.get('asprakIds', []));
     }
 
+    // TAGIHAN KETERLAMBATAN
+    match /tagihan/{tagihanId} {
+      // Asprak dapat membaca seluruh tagihan.
+      // Praktikan hanya dapat membaca tagihan miliknya.
+      allow get, list: if isAsprak()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+
+      // Semua penulisan tagihan hanya melalui backend.
+      allow create, update, delete: if false;
+    }
+
     // ---------------------------------------------------------------
     // TAGIHAN KETERLAMBATAN (Anggota 3)
     // ---------------------------------------------------------------
@@ -135,23 +146,36 @@ service cloud.firestore {
     // Presensi. ID dokumen = sesiId_uid
     // Presensi praktikan dibuat melalui backend (validasi + denda).
     // ---------------------------------------------------------------
+
     match /attendance/{id} {
+      // Asprak dan staff dapat membaca detail presensi.
+      // Praktikan hanya dapat membaca presensi miliknya.
       allow get: if isStaff()
+        || isAsprak()
         || (signedIn() && id.matches('.*_' + request.auth.uid));
 
+      // Query rekap asprak dan riwayat praktikan.
       allow list: if isStaff()
+        || isAsprak()
         || (signedIn() && resource.data.uid == request.auth.uid);
 
-      // Asprak pemegang sesi (mis. mencatat izin yang disetujui).
-      allow create: if pegangSesi(request.resource.data.sessionId)
+      // Hanya asprak pemegang sesi yang boleh membuat presensi.
+      // Validasi status dan waktu tetap dipertahankan.
+      allow create: if isAsprak()
+        && pegangSesi(request.resource.data.sessionId)
         && request.resource.data.status in ['hadir', 'izin']
         && request.resource.data.createdAt == request.time;
 
-      // Izin tidak boleh diubah menjadi hadir (FR-16).
-      allow update: if pegangSesi(resource.data.sessionId)
-        && !(resource.data.status == 'izin' && request.resource.data.status == 'hadir');
+      // Asprak pemegang sesi boleh mengubah presensi,
+      // tetapi izin tidak boleh diubah menjadi hadir.
+      allow update: if isAsprak()
+        && pegangSesi(resource.data.sessionId)
+        && !(resource.data.status == 'izin'
+          && request.resource.data.status == 'hadir');
 
-      allow delete: if pegangSesi(resource.data.sessionId);
+      // Hanya asprak pemegang sesi yang boleh menghapus presensi.
+      allow delete: if isAsprak()
+        && pegangSesi(resource.data.sessionId);
     }
 
     // ---------------------------------------------------------------
