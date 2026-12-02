@@ -10,6 +10,8 @@ import {
   View,
 } from "react-native";
 import { useEffect, useState } from "react";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import { LinearGradient } from "expo-linear-gradient";
 import TimePicker from "@/components/ui/timePicker";
 import { listenSemuaLaboratorium } from "@/services/laboratoriumService";
@@ -67,6 +69,25 @@ export default function DetailKelasPraktikumScreen() {
   const [praktikanTerpilih, setPraktikanTerpilih] = useState<Praktikan[]>([]);
   const [loadingPraktikan, setLoadingPraktikan] = useState(false);
   const [loadingSimpanPraktikan, setLoadingSimpanPraktikan] = useState(false);
+  const [loadingImport, setLoadingImport] = useState<"asprak" | "praktikan" | null>(null);
+  const [kelasSnapshot, setKelasSnapshot] = useState<any>(null);
+  const [loadingOverview, setLoadingOverview] = useState(true);
+
+  useEffect(() => {
+    const loadOverview = async () => {
+      if (!id) return;
+      try {
+        setLoadingOverview(true);
+        const kelas = await getKelasPraktikumById(String(id));
+        setKelasSnapshot(kelas);
+      } catch (error) {
+        console.error("Gagal memuat detail kelas:", error);
+      } finally {
+        setLoadingOverview(false);
+      }
+    };
+    loadOverview();
+  }, [id]);
 
   // LISTEN LABORATORIUM
   useEffect(() => {
@@ -128,6 +149,8 @@ export default function DetailKelasPraktikumScreen() {
       );
 
       setShowJadwalModal(false);
+      const updatedKelas = await getKelasPraktikumById(String(id));
+      setKelasSnapshot(updatedKelas);
     } catch (error) {
       console.error("Gagal menyimpan jadwal:", error);
 
@@ -173,6 +196,8 @@ export default function DetailKelasPraktikumScreen() {
     setLoadingSimpanAsprak(true);
     try {
       await simpanDistribusiAsprak(String(id), asprakTerpilih);
+      const updatedKelas = await getKelasPraktikumById(String(id));
+      setKelasSnapshot(updatedKelas);
       Alert.alert("Berhasil", "Distribusi Asprak berhasil disimpan.");
       setShowAsprakModal(false);
     } catch (error) {
@@ -193,7 +218,26 @@ export default function DetailKelasPraktikumScreen() {
         getSemuaPraktikan(),
         getKelasPraktikumById(String(id)),
       ]);
-      setDaftarPraktikan(users);
+      const merged = new Map<string, Praktikan>();
+
+      users.forEach((user) => {
+        merged.set(user.nim.trim(), { ...user, statusAkun: "terdaftar" });
+      });
+
+      (kelas?.distribusiPraktikan ?? []).forEach((entry) => {
+        const nimKey = entry.nim.trim();
+        const registered = merged.get(nimKey);
+        merged.set(nimKey, {
+          ...entry,
+          ...(registered ?? {}),
+          uid: registered?.uid ?? entry.uid ?? null,
+          statusAkun: registered?.uid || entry.uid
+            ? "terdaftar"
+            : "belum_terdaftar",
+        });
+      });
+
+      setDaftarPraktikan([...merged.values()]);
       setPraktikanTerpilih(kelas?.distribusiPraktikan ?? []);
     } catch (error) {
       console.error(error);
@@ -204,9 +248,10 @@ export default function DetailKelasPraktikumScreen() {
   };
 
   const togglePraktikan = (item: Praktikan) => {
+    const nimKey = item.nim.trim();
     setPraktikanTerpilih((prev) =>
-      prev.some((x) => x.uid === item.uid)
-        ? prev.filter((x) => x.uid !== item.uid)
+      prev.some((x) => x.nim.trim() === nimKey)
+        ? prev.filter((x) => x.nim.trim() !== nimKey)
         : [...prev, item]
     );
   };
@@ -216,6 +261,8 @@ export default function DetailKelasPraktikumScreen() {
     setLoadingSimpanPraktikan(true);
     try {
       await simpanDistribusiPraktikan(String(id), praktikanTerpilih);
+      const updatedKelas = await getKelasPraktikumById(String(id));
+      setKelasSnapshot(updatedKelas);
       Alert.alert("Berhasil", "Distribusi praktikan berhasil disimpan.");
       setShowPraktikanModal(false);
     } catch (error) {
@@ -225,7 +272,136 @@ export default function DetailKelasPraktikumScreen() {
       setLoadingSimpanPraktikan(false);
     }
   };
-    return (
+  
+  // IMPORT CSV: Praktikan tanpa akun tetap bisa dimasukkan sebagai pending.
+  // Asprak wajib sudah memiliki akun.
+  const handleImportCSV = async (role: "asprak" | "praktikan") => {
+    try {
+      setLoadingImport(role);
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain"],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.length) return;
+
+      const content = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/).filter((line) => line.trim());
+      if (lines.length < 2) {
+        Alert.alert("CSV kosong", "File CSV tidak memiliki data pengguna.");
+        return;
+      }
+
+      const parseLine = (line: string) => {
+        const cells: string[] = [];
+        let cell = "", quoted = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (quoted && line[i + 1] === '"') { cell += '"'; i++; }
+            else quoted = !quoted;
+          } else if (ch === "," && !quoted) {
+            cells.push(cell.trim()); cell = "";
+          } else {
+            cell += ch;
+          }
+        }
+        cells.push(cell.trim());
+        return cells;
+      };
+
+      const rows = lines.map(parseLine);
+      const headers = rows[0].map((h) => h.toLowerCase().trim());
+      const hasHeader = headers.includes("nim");
+      const nimIndex = hasHeader ? headers.indexOf("nim") : 0;
+      const namaIndex = hasHeader ? headers.indexOf("nama") : -1;
+      const emailIndex = hasHeader ? headers.indexOf("email") : -1;
+      const dataRows = rows.slice(hasHeader ? 1 : 0);
+
+      const registeredUsers = role === "asprak" ? daftarAsprak : daftarPraktikan;
+      const registeredByNim = new Map(
+        registeredUsers.filter((user) => !!user.uid).map((user) => [user.nim.trim(), user])
+      );
+
+      const additions: (Asprak | Praktikan)[] = [];
+      const missing: string[] = [];
+      const pending: string[] = [];
+      const seen = new Set<string>();
+
+      dataRows.forEach((row) => {
+        const nim = (row[nimIndex] ?? "").trim();
+        if (!nim || seen.has(nim)) return;
+        seen.add(nim);
+
+        const registered = registeredByNim.get(nim);
+        if (registered) {
+          additions.push(registered);
+          return;
+        }
+
+        if (role === "asprak") {
+          missing.push(nim);
+          return;
+        }
+
+        const nama = namaIndex >= 0 ? (row[namaIndex] ?? "").trim() : "";
+        const email = emailIndex >= 0 ? (row[emailIndex] ?? "").trim() : "";
+        if (!nama) {
+          missing.push(`${nim} (nama belum diisi)`);
+          return;
+        }
+
+        additions.push({
+          uid: null,
+          nim,
+          nama,
+          email,
+          statusAkun: "belum_terdaftar",
+        } as Praktikan);
+        pending.push(nim);
+      });
+
+      if (role === "asprak") {
+        setAsprakTerpilih((prev) => {
+          const map = new Map(prev.map((user) => [user.uid, user]));
+          (additions as Asprak[]).forEach((user) => map.set(user.uid, user));
+          return [...map.values()];
+        });
+      } else {
+        setDaftarPraktikan((prev) => {
+          const map = new Map(prev.map((user) => [user.nim.trim(), user]));
+          (additions as Praktikan[]).forEach((user) => map.set(user.nim.trim(), user));
+          return [...map.values()];
+        });
+        setPraktikanTerpilih((prev) => {
+          const map = new Map(prev.map((user) => [user.nim.trim(), user]));
+          (additions as Praktikan[]).forEach((user) => map.set(user.nim.trim(), user));
+          return [...map.values()];
+        });
+      }
+
+      if (!additions.length) {
+        Alert.alert(
+          "Tidak ada data yang dapat diimpor",
+          `Tidak ada akun yang cocok.${missing.length ? `\nNIM dilewati: ${missing.slice(0, 8).join(", ")}` : ""}`
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Import selesai",
+        `${additions.length} data ditambahkan ke pilihan.` +
+          (pending.length ? `\n${pending.length} Praktikan ditandai belum memiliki akun.` : "") +
+          (missing.length ? `\nData dilewati: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", ..." : ""}` : "")
+      );
+    } catch (error) {
+      console.error("Import CSV gagal:", error);
+      Alert.alert("Gagal membaca CSV", "Pastikan file menggunakan kolom nim,nama,email.");
+    } finally {
+      setLoadingImport(null);
+    }
+  };
+
+  return (
     <View style={styles.container}>
       {/* HEADER */}
       <View style={styles.header}>
@@ -251,79 +427,64 @@ export default function DetailKelasPraktikumScreen() {
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* INFORMASI KELAS */}
-        <View style={styles.courseCard}>
-          <View style={styles.courseIcon}>
-            <Ionicons
-              name="people-outline"
-              size={28}
-              color="#C4B5FD"
-            />
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* OVERVIEW KELAS */}
+        <View style={styles.overviewHero}>
+          <Text style={styles.overviewLabel}>MATA PRAKTIKUM</Text>
+          <Text style={styles.overviewCourse}>{namaMataPraktikum}</Text>
+          <Text style={styles.overviewClass}>{namaKelas}</Text>
+          <View style={styles.overviewStatsRow}>
+            <View style={styles.overviewStat}>
+              <Ionicons name="people-outline" size={18} color="#D8C9F9" />
+              <Text style={styles.overviewStatText}>{kelasSnapshot?.distribusiPraktikan?.length ?? 0} Praktikan</Text>
+            </View>
+            <View style={styles.overviewStat}>
+              <Ionicons name="person-outline" size={18} color="#D8C9F9" />
+              <Text style={styles.overviewStatText}>{kelasSnapshot?.distribusiAsprak?.length ?? 0} Asprak</Text>
+            </View>
           </View>
-
-          <Text style={styles.courseLabel}>
-            Mata Praktikum
-          </Text>
-
-          <Text style={styles.courseName}>
-            {namaMataPraktikum}
-          </Text>
-
-          <View style={styles.divider} />
-
-          <Text style={styles.courseLabel}>
-            Nama Kelas
-          </Text>
-
-          <Text style={styles.className}>
-            {namaKelas}
-          </Text>
         </View>
 
-        {/* PENGELOLAAN */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Pengelolaan Kelas
-          </Text>
-
-          <Text style={styles.sectionSubtitle}>
-            Kelola jadwal, laboratorium, Asprak, dan praktikan
-            pada kelas praktikum ini.
-          </Text>
-
-          <View style={styles.featureCard}>
-            {/* JADWAL */}
-            <FeatureItem
-              icon="calendar-outline"
-              title="Jadwal & Laboratorium"
-              description="Mengatur hari, waktu, dan laboratorium"
-              onPress={() => setShowJadwalModal(true)}
-            />
-
-            <View style={styles.separator} />
-
-            {/* DISTRIBUSI ASPRAK */}
-            <FeatureItem
-              icon="person-outline"
-              title="Distribusi Asprak"
-              description="Mengatur Asprak yang bertanggung jawab"
-              onPress={handleBukaAsprak}
-            />
-
-            <View style={styles.separator} />
-
-            {/* DISTRIBUSI PRAKTIKAN */}
-            <FeatureItem
-              icon="people-outline"
-              title="Distribusi Praktikan"
-              description="Mengatur praktikan pada kelas praktikum"
-              onPress={handleBukaPraktikan}
-            />
+        {/* JADWAL */}
+        <View style={styles.overviewCard}>
+          <View style={styles.overviewCardHeading}>
+            <View style={styles.overviewIcon}><Ionicons name="calendar-outline" size={21} color="#BDA7FF" /></View>
+            <View style={{flex: 1}}><Text style={styles.overviewCardTitle}>Jadwal Praktikum</Text><Text style={styles.overviewCardSub}>Hari, waktu, dan lokasi</Text></View>
+            <TouchableOpacity onPress={() => setShowJadwalModal(true)} style={styles.editPill}><Ionicons name="create-outline" size={16} color="#D8C9F9"/><Text style={styles.editPillText}>Edit</Text></TouchableOpacity>
           </View>
+          {loadingOverview ? <Text style={styles.overviewEmpty}>Memuat informasi kelas...</Text> : kelasSnapshot?.jadwal ? (
+            <View style={styles.scheduleDetails}>
+              <Text style={styles.scheduleDay}>{kelasSnapshot.jadwal.hari}</Text>
+              <Text style={styles.scheduleTime}>{kelasSnapshot.jadwal.jamMulai} – {kelasSnapshot.jadwal.jamSelesai}</Text>
+              <View style={styles.scheduleLab}><Ionicons name="location-outline" size={17} color="#BDA7FF"/><Text style={styles.scheduleLabText}>{kelasSnapshot.jadwal.laboratoriumNama || "Laboratorium belum ditentukan"}</Text></View>
+            </View>
+          ) : <Text style={styles.overviewEmpty}>Jadwal belum ditentukan.</Text>}
+        </View>
+
+        {/* ASPRAK */}
+        <View style={styles.overviewCard}>
+          <View style={styles.overviewCardHeading}>
+            <View style={styles.overviewIcon}><Ionicons name="person-outline" size={21} color="#BDA7FF" /></View>
+            <View style={{flex: 1}}><Text style={styles.overviewCardTitle}>Asprak</Text><Text style={styles.overviewCardSub}>{kelasSnapshot?.distribusiAsprak?.length ?? 0} Asprak ditugaskan</Text></View>
+            <TouchableOpacity onPress={handleBukaAsprak} style={styles.editPill}><Ionicons name="settings-outline" size={16} color="#D8C9F9"/><Text style={styles.editPillText}>Kelola</Text></TouchableOpacity>
+          </View>
+          {loadingOverview ? <Text style={styles.overviewEmpty}>Memuat...</Text> : (kelasSnapshot?.distribusiAsprak?.length ?? 0) === 0 ? <Text style={styles.overviewEmpty}>Belum ada Asprak ditugaskan.</Text> : (kelasSnapshot.distribusiAsprak.slice(0,3).map((item: Asprak, index: number) => (
+            <View key={item.uid || index} style={styles.personRow}><View style={styles.personAvatar}><Ionicons name="person" size={17} color="#D8C9F9"/></View><View style={{flex:1}}><Text style={styles.personName}>{item.nama}</Text><Text style={styles.personNim}>{item.nim}</Text></View></View>
+          )))}
+          {(kelasSnapshot?.distribusiAsprak?.length ?? 0) > 3 && <Text style={styles.moreInfo}>+ {kelasSnapshot.distribusiAsprak.length - 3} Asprak lainnya</Text>}
+        </View>
+
+        {/* PRAKTIKAN */}
+        <View style={styles.overviewCard}>
+          <View style={styles.overviewCardHeading}>
+            <View style={styles.overviewIcon}><Ionicons name="people-outline" size={21} color="#BDA7FF" /></View>
+            <View style={{flex: 1}}><Text style={styles.overviewCardTitle}>Praktikan</Text><Text style={styles.overviewCardSub}>{kelasSnapshot?.distribusiPraktikan?.length ?? 0} praktikan terdaftar</Text></View>
+            <TouchableOpacity onPress={handleBukaPraktikan} style={styles.editPill}><Ionicons name="settings-outline" size={16} color="#D8C9F9"/><Text style={styles.editPillText}>Kelola</Text></TouchableOpacity>
+          </View>
+          {loadingOverview ? <Text style={styles.overviewEmpty}>Memuat...</Text> : (kelasSnapshot?.distribusiPraktikan?.length ?? 0) === 0 ? <Text style={styles.overviewEmpty}>Belum ada praktikan di kelas ini.</Text> : (kelasSnapshot.distribusiPraktikan.slice(0,3).map((item: Praktikan, index: number) => (
+            <View key={item.uid || index} style={styles.personRow}><View style={styles.personAvatar}><Ionicons name="person" size={17} color="#D8C9F9"/></View><View style={{flex:1}}><Text style={styles.personName}>{item.nama}</Text><Text style={styles.personNim}>{item.nim}</Text>{!item.uid && <Text style={styles.personNim}>Akun belum terdaftar</Text>}</View></View>
+          )))}
+          {(kelasSnapshot?.distribusiPraktikan?.length ?? 0) > 3 && <Text style={styles.moreInfo}>+ {kelasSnapshot.distribusiPraktikan.length - 3} praktikan lainnya</Text>}
         </View>
       </ScrollView>
 
@@ -678,6 +839,11 @@ export default function DetailKelasPraktikumScreen() {
               Pilih Asprak yang ditugaskan pada kelas ini.
             </Text>
 
+            <TouchableOpacity style={styles.importButton} onPress={() => handleImportCSV("asprak")} disabled={loadingImport === "asprak"}>
+              <Ionicons name="document-text-outline" size={19} color="#BDA7FF" />
+              <Text style={styles.importButtonText}>{loadingImport === "asprak" ? "Membaca CSV..." : "Import CSV berdasarkan NIM"}</Text>
+            </TouchableOpacity>
+
             {loadingAsprak ? (
               <Text style={styles.emptyText}>
                 Memuat data Asprak...
@@ -817,6 +983,11 @@ export default function DetailKelasPraktikumScreen() {
               Pilih praktikan yang dimasukkan ke kelas ini.
             </Text>
 
+            <TouchableOpacity style={styles.importButton} onPress={() => handleImportCSV("praktikan")} disabled={loadingImport === "praktikan"}>
+              <Ionicons name="document-text-outline" size={19} color="#BDA7FF" />
+              <Text style={styles.importButtonText}>{loadingImport === "praktikan" ? "Membaca CSV..." : "Import CSV berdasarkan NIM"}</Text>
+            </TouchableOpacity>
+
             {loadingPraktikan ? (
               <Text style={styles.emptyText}>
                 Memuat data praktikan...
@@ -829,12 +1000,12 @@ export default function DetailKelasPraktikumScreen() {
               <ScrollView style={styles.selectionList}>
                 {daftarPraktikan.map((item) => {
                   const selected = praktikanTerpilih.some(
-                    (x) => x.uid === item.uid
+                    (x) => x.nim.trim() === item.nim.trim()
                   );
 
                   return (
                     <TouchableOpacity
-                      key={item.uid}
+                      key={item.uid ?? item.nim}
                       style={[
                         styles.userOption,
                         selected && styles.userOptionSelected,
@@ -851,7 +1022,10 @@ export default function DetailKelasPraktikumScreen() {
                         </Text>
 
                         <Text style={styles.userMeta}>
-                          {item.email}
+                          {item.email || "Email belum tersedia"}
+                        </Text>
+                        <Text style={styles.userMeta}>
+                          {item.uid ? "Akun sudah terdaftar" : "Akun belum terdaftar"}
                         </Text>
                       </View>
 
@@ -1146,6 +1320,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 30,
   },
+
+  importButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderWidth: 1, borderColor: "#7651C9", borderRadius: 12, paddingVertical: 12, marginBottom: 12, backgroundColor: "rgba(118,81,201,0.12)" },
+  importButtonText: { color: "#D8C9F9", fontSize: 13, fontWeight: "600" },
 
   selectionHint: {
     color: "#AFA4CC",
@@ -1458,4 +1635,31 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "600",
   },
+
+  // DETAIL KELAS OVERVIEW
+  overviewHero: { backgroundColor: "#512DA8", borderRadius: 22, padding: 22, marginBottom: 18 },
+  overviewLabel: { color: "#D8C9F9", fontSize: 11, fontWeight: "700", letterSpacing: 1.2 },
+  overviewCourse: { color: "#FFFFFF", fontSize: 20, fontWeight: "700", marginTop: 7 },
+  overviewClass: { color: "#FFFFFF", fontSize: 28, fontWeight: "800", marginTop: 4 },
+  overviewStatsRow: { flexDirection: "row", gap: 12, marginTop: 18 },
+  overviewStat: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  overviewStatText: { color: "#FFFFFF", fontWeight: "600", fontSize: 13 },
+  overviewCard: { backgroundColor: "#292542", borderRadius: 20, padding: 17, marginBottom: 16, borderWidth: 1, borderColor: "rgba(255,255,255,0.07)" },
+  overviewCardHeading: { flexDirection: "row", alignItems: "center", marginBottom: 12, gap: 11 },
+  overviewIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: "#49358B", alignItems: "center", justifyContent: "center" },
+  overviewCardTitle: { color: "#F0EDF9", fontWeight: "700", fontSize: 15 },
+  overviewCardSub: { color: "#AFA4CC", fontSize: 12, marginTop: 3 },
+  editPill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "rgba(118,81,201,0.2)", borderWidth: 1, borderColor: "rgba(189,167,255,0.25)", paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10 },
+  editPillText: { color: "#D8C9F9", fontSize: 12, fontWeight: "600" },
+  overviewEmpty: { color: "#AFA4CC", fontSize: 13, paddingVertical: 8 },
+  scheduleDetails: { backgroundColor: "#1E1B35", borderRadius: 15, padding: 15 },
+  scheduleDay: { color: "#BDA7FF", fontSize: 15, fontWeight: "700" },
+  scheduleTime: { color: "#FFFFFF", fontSize: 20, fontWeight: "700", marginTop: 5 },
+  scheduleLab: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 12 },
+  scheduleLabText: { color: "#D8C9F9", fontSize: 13 },
+  personRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.06)" },
+  personAvatar: { width: 35, height: 35, borderRadius: 12, backgroundColor: "#49358B", alignItems: "center", justifyContent: "center" },
+  personName: { color: "#FFFFFF", fontSize: 14, fontWeight: "600" },
+  personNim: { color: "#AFA4CC", fontSize: 12, marginTop: 3 },
+  moreInfo: { color: "#BDA7FF", fontSize: 12, fontWeight: "600", marginTop: 12 },
 });
