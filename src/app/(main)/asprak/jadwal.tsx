@@ -421,6 +421,7 @@ export default function JadwalScreen() {
         waktuSelesai: item.waktuSelesai,
         modePraktikum,
         radiusPresensi: lab.radiusPresensiMeter,
+        gracePeriodMinutes: item.gracePeriod,
         asprakIds: [item.asprakUid ?? profile?.uid ?? ""].filter(Boolean),
       });
 

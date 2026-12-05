@@ -62,6 +62,14 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------
+    // kelasPraktikum: kelas, jadwal, dan distribusi asprak/praktikan
+    // ---------------------------------------------------------------
+    match /kelasPraktikum/{id} {
+      allow read: if signedIn();
+      allow write: if isLabManager();
+    }
+
+    // ---------------------------------------------------------------
     // Laboratorium & mata praktikum
     // ---------------------------------------------------------------
     match /laboratorium/{labId} {

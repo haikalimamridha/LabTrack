@@ -27,13 +27,14 @@ export function useJadwal() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Praktikan yang belum punya kelas (akun lama) tidak punya jadwal apa pun.
-  const tanpaKelas = role === "praktikan" && !kelasId;
+  // Praktikan tetap bisa melihat jadwal dari kelasPraktikum (distribusiPraktikan)
+  // meskipun belum memiliki kelasId pada profil lama.
+  const tanpaKelas = false;
 
   useEffect(() => {
     setError(null);
 
-    if (!uid || !role || tanpaKelas) {
+    if (!uid || !role) {
       setJadwal([]);
       setLoading(false);
       return;
@@ -54,7 +55,7 @@ export function useJadwal() {
     const stop =
       role === "asprak"
         ? subscribeJadwalAsprak(uid, onData, onError)
-        : subscribeJadwal(kelasId, onData, onError);
+        : subscribeJadwal(kelasId, onData, onError, role === "praktikan" ? uid : null);
 
     return stop;
   }, [uid, role, kelasId, tanpaKelas]);

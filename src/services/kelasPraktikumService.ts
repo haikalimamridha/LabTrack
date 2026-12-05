@@ -51,6 +51,8 @@ export type KelasPraktikum = {
   jadwal?: JadwalKelasPraktikum;
   distribusiAsprak?: Asprak[];
   distribusiPraktikan?: Praktikan[];
+  asprakIds?: string[];
+  praktikanIds?: string[];
 };
 
 const kelasPraktikumRef = collection(firestore, "kelasPraktikum");
@@ -164,6 +166,8 @@ export async function tambahKelasPraktikum(data: {
     mataPraktikumId,
     gracePeriod,
     aktif: true,
+    asprakIds: [],
+    praktikanIds: [],
     createdAt: serverTimestamp(),
   });
 
@@ -308,6 +312,7 @@ export async function simpanDistribusiAsprak(
       nim: asprak.nim,
       email: asprak.email,
     })),
+    asprakIds: daftarAsprak.map((asprak) => asprak.uid).filter(Boolean),
   });
 }
 
@@ -352,6 +357,9 @@ export async function simpanDistribusiPraktikan(
           ? "terdaftar"
           : "belum_terdaftar",
     })),
+    praktikanIds: daftarPraktikan
+      .map((praktikan) => praktikan.uid)
+      .filter((uid): uid is string => Boolean(uid)),
   });
 }
 // ======================================================
@@ -423,6 +431,8 @@ export async function bulkTambahKelasDenganJadwal(
         mataPraktikumId,
         gracePeriod: row.gracePeriod,
         aktif: true,
+        asprakIds: [],
+        praktikanIds: [],
         jadwal: {
           hari: row.hari.trim(),
           jamMulai: row.jamMulai,
@@ -622,6 +632,7 @@ async function bulkDistribusi(
   for (const [kelasId, item] of staged.entries()) {
     try {
       const field = role === "praktikan" ? "distribusiPraktikan" : "distribusiAsprak";
+      const idsField = role === "praktikan" ? "praktikanIds" : "asprakIds";
       await updateDoc(doc(firestore, "kelasPraktikum", kelasId), {
         [field]: item.daftar.map((entry) => ({
           uid: entry.uid,
@@ -632,6 +643,9 @@ async function bulkDistribusi(
             ? { statusAkun: entry.uid ? "terdaftar" : "belum_terdaftar" }
             : {}),
         })),
+        [idsField]: item.daftar
+          .map((entry) => entry.uid)
+          .filter((uid): uid is string => Boolean(uid)),
       });
 
       result.berhasil += item.rows.length;

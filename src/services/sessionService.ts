@@ -96,6 +96,7 @@ export type Jadwal = {
   waktuSelesai: string;
   asisten: string; // nama asprak (tampilan), diisi dari akun yang login
   asprakUid?: string; // uid asprak pembuat/penanggung jawab jadwal
+  gracePeriod?: number;
 };
 
 export type JadwalInput = Omit<Jadwal, "id">;
@@ -159,20 +160,67 @@ function toSesi(id: string, d: Data): Sesi {
   };
 }
 
-function toJadwal(id: string, d: Data): Jadwal {
+let mataPraktikumCache: Record<string, string> = {};
+
+async function getMataPraktikumMap(
+  requiredIds: string[] = [],
+): Promise<Record<string, string>> {
+  const missing = requiredIds.some((id) => id && !mataPraktikumCache[id]);
+  if (Object.keys(mataPraktikumCache).length === 0 || missing) {
+    try {
+      const snap = await getDocs(collection(firestore, "mataPraktikum"));
+      const next: Record<string, string> = {};
+      snap.docs.forEach((d) => {
+        const nama = d.data()?.nama;
+        if (typeof nama === "string" && nama) {
+          next[d.id] = nama;
+        }
+      });
+      mataPraktikumCache = next;
+    } catch {
+      // Abaikan jika gagal memuat nama mata praktikum
+    }
+  }
+  return mataPraktikumCache;
+}
+
+const hasJadwalAktif = (d: Data): boolean =>
+  Boolean(d.jadwal?.hari && d.jadwal?.jamMulai && d.jadwal?.jamSelesai) ||
+  Boolean(d.hari && d.waktuMulai && d.waktuSelesai);
+
+function toJadwal(
+  id: string,
+  d: Data,
+  mkMap: Record<string, string> = {},
+): Jadwal {
+  const jadwalObj = d.jadwal ?? {};
+  const daftarAsprak: Data[] = Array.isArray(d.distribusiAsprak)
+    ? d.distribusiAsprak
+    : [];
+  const asistenNama =
+    d.asisten ||
+    daftarAsprak
+      .map((a) => a?.nama)
+      .filter(Boolean)
+      .join(", ");
+  const asprakUid =
+    d.asprakUid || daftarAsprak.find((a) => a?.uid)?.uid || undefined;
+
   return {
     id,
-    kelasId: d.kelasId ?? "",
+    kelasId: d.kelasId ?? id,
     mataPraktikumId: d.mataPraktikumId ?? "",
-    mataPraktikum: d.mataPraktikum ?? "",
+    mataPraktikum:
+      d.mataPraktikum || mkMap[d.mataPraktikumId] || d.nama || "",
     kode: d.kode ?? "",
-    kelas: d.kelas ?? "",
-    labId: d.labId ?? "",
-    hari: d.hari ?? "",
-    waktuMulai: d.waktuMulai ?? "",
-    waktuSelesai: d.waktuSelesai ?? "",
-    asisten: d.asisten ?? "",
-    asprakUid: d.asprakUid ?? undefined,
+    kelas: d.kelas ?? d.nama ?? d.kode ?? "",
+    labId: jadwalObj.laboratoriumId ?? d.labId ?? "",
+    hari: jadwalObj.hari ?? d.hari ?? "",
+    waktuMulai: jadwalObj.jamMulai ?? d.waktuMulai ?? "",
+    waktuSelesai: jadwalObj.jamSelesai ?? d.waktuSelesai ?? "",
+    asisten: asistenNama,
+    asprakUid,
+    gracePeriod: typeof d.gracePeriod === "number" ? d.gracePeriod : undefined,
   };
 }
 
@@ -309,40 +357,98 @@ export function pesanError(
 // Jadwal
 // ---------------------------------------------------------------------------
 
-/** kelasId null = semua jadwal (untuk asprak). */
+/** kelasId null = semua jadwal. Membaca dari koleksi `kelasPraktikum`. */
 export function subscribeJadwal(
   kelasId: string | null,
   cb: (data: Jadwal[]) => void,
   onError: (e: Error) => void,
+  uid?: string | null,
 ): Unsubscribe {
-  const col = collection(firestore, "schedules");
-  const q = kelasId ? query(col, where("kelasId", "==", kelasId)) : query(col);
+  const q = query(
+    collection(firestore, "kelasPraktikum"),
+    where("aktif", "==", true),
+  );
   return onSnapshot(
     q,
-    (snap) => cb(snap.docs.map((d) => toJadwal(d.id, d.data()))),
+    async (snap) => {
+      const docs = snap.docs.filter((docSnap) => {
+        const d = docSnap.data();
+        if (!hasJadwalAktif(d)) return false;
+        if (!kelasId && !uid) return true;
+
+        const praktikanIds: string[] = Array.isArray(d.praktikanIds)
+          ? d.praktikanIds
+          : [];
+        const distribusiPraktikan: Data[] = Array.isArray(d.distribusiPraktikan)
+          ? d.distribusiPraktikan
+          : [];
+
+        const cocokUid =
+          !!uid &&
+          (praktikanIds.includes(uid) ||
+            distribusiPraktikan.some((p) => p?.uid === uid));
+        const cocokKelas =
+          !!kelasId &&
+          (docSnap.id === kelasId || d.kelasId === kelasId || d.kode === kelasId);
+
+        return cocokUid || cocokKelas;
+      });
+
+      const mkIds = docs
+        .map((docSnap) => docSnap.data().mataPraktikumId)
+        .filter((id): id is string => typeof id === "string" && !!id);
+      const mkMap = await getMataPraktikumMap(mkIds);
+
+      cb(docs.map((d) => toJadwal(d.id, d.data(), mkMap)));
+    },
     onError,
   );
 }
 
-/** Hanya jadwal milik asprak ini (FR-11). */
+/** Hanya jadwal milik asprak ini dari koleksi `kelasPraktikum` (FR-11). */
 export function subscribeJadwalAsprak(
   uid: string,
   cb: (data: Jadwal[]) => void,
   onError: (e: Error) => void,
 ): Unsubscribe {
   const q = query(
-    collection(firestore, "schedules"),
-    where("asprakUid", "==", uid),
+    collection(firestore, "kelasPraktikum"),
+    where("aktif", "==", true),
   );
   return onSnapshot(
     q,
-    (snap) => cb(snap.docs.map((d) => toJadwal(d.id, d.data()))),
+    async (snap) => {
+      const docs = snap.docs.filter((docSnap) => {
+        const d = docSnap.data();
+        if (!hasJadwalAktif(d)) return false;
+
+        const asprakIds: string[] = Array.isArray(d.asprakIds)
+          ? d.asprakIds
+          : [];
+        const distribusiAsprak: Data[] = Array.isArray(d.distribusiAsprak)
+          ? d.distribusiAsprak
+          : [];
+
+        return (
+          asprakIds.includes(uid) ||
+          distribusiAsprak.some((a) => a?.uid === uid) ||
+          d.asprakUid === uid
+        );
+      });
+
+      const mkIds = docs
+        .map((docSnap) => docSnap.data().mataPraktikumId)
+        .filter((id): id is string => typeof id === "string" && !!id);
+      const mkMap = await getMataPraktikumMap(mkIds);
+
+      cb(docs.map((d) => toJadwal(d.id, d.data(), mkMap)));
+    },
     onError,
   );
 }
 
 /**
- * Listener jadwal berdasarkan laboratorium.
+ * Listener jadwal berdasarkan laboratorium dari koleksi `kelasPraktikum`.
  */
 export function subscribeJadwalLab(
   labId: string,
@@ -350,30 +456,75 @@ export function subscribeJadwalLab(
   onError: (e: Error) => void,
 ): Unsubscribe {
   const q = query(
-    collection(firestore, "schedules"),
-    where("labId", "==", labId),
+    collection(firestore, "kelasPraktikum"),
+    where("aktif", "==", true),
+    where("jadwal.laboratoriumId", "==", labId),
   );
 
   return onSnapshot(
     q,
-    (snap) => {
-      cb(snap.docs.map((d) => toJadwal(d.id, d.data())));
+    async (snap) => {
+      const docs = snap.docs.filter((docSnap) => hasJadwalAktif(docSnap.data()));
+      const mkIds = docs
+        .map((docSnap) => docSnap.data().mataPraktikumId)
+        .filter((id): id is string => typeof id === "string" && !!id);
+      const mkMap = await getMataPraktikumMap(mkIds);
+
+      cb(docs.map((d) => toJadwal(d.id, d.data(), mkMap)));
     },
     onError,
   );
 }
 
 export const buatJadwal = (input: JadwalInput) =>
-  addDoc(collection(firestore, "schedules"), {
-    ...input,
+  addDoc(collection(firestore, "kelasPraktikum"), {
+    nama: input.kelas,
+    kode: input.kode || input.kelas,
+    kelasId: input.kelasId,
+    mataPraktikumId: input.mataPraktikumId,
+    mataPraktikum: input.mataPraktikum,
+    aktif: true,
+    gracePeriod: input.gracePeriod ?? GRACE_DEFAULT_MENIT,
+    jadwal: {
+      hari: input.hari,
+      jamMulai: input.waktuMulai,
+      jamSelesai: input.waktuSelesai,
+      laboratoriumId: input.labId,
+      laboratoriumNama: "",
+    },
+    asprakIds: input.asprakUid ? [input.asprakUid] : [],
+    distribusiAsprak: input.asprakUid
+      ? [{ uid: input.asprakUid, nama: input.asisten, nim: "", email: "" }]
+      : [],
+    praktikanIds: [],
     createdAt: serverTimestamp(),
   });
 
-export const ubahJadwal = (id: string, input: Partial<JadwalInput>) =>
-  updateDoc(doc(firestore, "schedules", id), input);
+export const ubahJadwal = (id: string, input: Partial<JadwalInput>) => {
+  const payload: Data = {};
+  if (input.kelas !== undefined) {
+    payload.nama = input.kelas;
+    payload.kelas = input.kelas;
+  }
+  if (input.kode !== undefined) payload.kode = input.kode || input.kelas;
+  if (input.kelasId !== undefined) payload.kelasId = input.kelasId;
+  if (input.mataPraktikumId !== undefined)
+    payload.mataPraktikumId = input.mataPraktikumId;
+  if (input.mataPraktikum !== undefined)
+    payload.mataPraktikum = input.mataPraktikum;
+  if (input.hari !== undefined) payload["jadwal.hari"] = input.hari;
+  if (input.waktuMulai !== undefined)
+    payload["jadwal.jamMulai"] = input.waktuMulai;
+  if (input.waktuSelesai !== undefined)
+    payload["jadwal.jamSelesai"] = input.waktuSelesai;
+  if (input.labId !== undefined)
+    payload["jadwal.laboratoriumId"] = input.labId;
+
+  return updateDoc(doc(firestore, "kelasPraktikum", id), payload);
+};
 
 export const hapusJadwal = (id: string) =>
-  deleteDoc(doc(firestore, "schedules", id));
+  deleteDoc(doc(firestore, "kelasPraktikum", id));
 
 // ---------------------------------------------------------------------------
 // Sesi
