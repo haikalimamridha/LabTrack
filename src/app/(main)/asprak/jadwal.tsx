@@ -31,6 +31,7 @@ import {
   getMataPraktikumAktif,
   type MataPraktikum,
 } from "@/services/mataPraktikumService";
+import { notifikasiJadwalBerubah } from "@/services/notificationService";
 import {
   HARI,
   buatJadwal,
@@ -41,7 +42,6 @@ import {
   type Jadwal,
   type JadwalInput,
 } from "@/services/sessionService";
-import { notifikasiJadwalBerubah } from "@/services/notificationService";
 
 // ---------------------------------------------------------------------------
 // Helper
@@ -420,6 +420,7 @@ export default function JadwalScreen() {
         waktuMulai: item.waktuMulai,
         waktuSelesai: item.waktuSelesai,
         modePraktikum,
+        radiusPresensi: lab.radiusPresensiMeter,
         asprakIds: [item.asprakUid ?? profile?.uid ?? ""].filter(Boolean),
       });
 

@@ -8,6 +8,71 @@ import { authMiddleware } from "../middleware/authMiddleware";
 
 const router = Router();
 
+// ======================================
+// TAGIHAN UJI COBA PEMBAYARAN
+// ======================================
+
+router.post("/test", authMiddleware, async (req, res) => {
+  try {
+    // Hanya boleh digunakan saat mode pengujian diaktifkan.
+    if (process.env.ENABLE_TEST_BILLING !== "true") {
+      return res.status(403).json({
+        success: false,
+        message: "Fitur pembayaran uji coba tidak aktif.",
+      });
+    }
+
+    const uid = res.locals.uid as string;
+
+    const userSnap = await db.collection("users").doc(uid).get();
+
+    if (!userSnap.exists || userSnap.data()?.role !== "praktikan") {
+      return res.status(403).json({
+        success: false,
+        message: "Hanya praktikan yang dapat membuat tagihan uji coba.",
+      });
+    }
+
+    // Buat ID tagihan baru.
+    const tagihanRef = db.collection("tagihan").doc();
+
+    await tagihanRef.set({
+      uid,
+      sesiId: "test_sesi",
+      presensiId: "test_presensi",
+      jenis: "keterlambatan",
+      nominal: 5000,
+      status: "pending",
+      isTest: true,
+
+      midtransOrderId: null,
+      midtransTransactionId: null,
+      paymentUrl: null,
+
+      tanggalTagihan: FieldValue.serverTimestamp(),
+      waktuPembayaran: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Tagihan uji coba berhasil dibuat.",
+      data: {
+        tagihanId: tagihanRef.id,
+        nominal: 5000,
+      },
+    });
+  } catch (error) {
+    console.error("Gagal membuat tagihan uji coba:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Gagal membuat tagihan uji coba.",
+    });
+  }
+});
+
 type SnapPaymentParams = {
   transaction_details: {
     order_id: string;
@@ -129,7 +194,9 @@ router.post("/:tagihanId/bayar", authMiddleware, async (req, res) => {
 
     customer_details: {
         first_name: user.nama || "Praktikan LabTrack",
-        email: user.email || "",
+        ...(typeof user.email === "string" && user.email.trim()
+          ? { email: user.email.trim() }
+          : {}),
     },
     };
 

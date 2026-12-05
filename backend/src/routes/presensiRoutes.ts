@@ -30,16 +30,6 @@ router.post("/", authMiddleware, async (_req, res) => {
       return;
     }
 
-    if (!Number.isSafeInteger(DENDA_KETERLAMBATAN) ||
-        DENDA_KETERLAMBATAN <= 0) {
-      console.error("Konfigurasi nominal denda tidak valid.");
-
-      res.status(500).json({
-        success: false,
-        message: "Konfigurasi denda belum benar.",
-      });
-      return;
-    }
 
     // Waktu server, bukan waktu dari perangkat praktikan.
     const waktuHadir = new Date();
@@ -129,26 +119,46 @@ router.post("/", authMiddleware, async (_req, res) => {
         };
       }
 
-      // Batas keterlambatan:
-      // 09:15 masih tepat waktu jika sesi mulai 09:00.
-      // Mulai 09:16 dikenakan denda.
-      const batasTerlambat =
-        waktuMulaiSesi.getTime() + 16 * 60 * 1000;
+        // Ambil grace period dari konfigurasi sesi.
+        // Jika sesi lama belum memiliki field, gunakan default 10 menit.
+        const gracePeriodMinutes =
+        Number.isInteger(sesi.gracePeriodMinutes) &&
+        sesi.gracePeriodMinutes >= 0
+            ? sesi.gracePeriodMinutes
+            : 10;
 
-      const terlambat =
-        waktuHadir.getTime() >= batasTerlambat;
+        // Batas akhir toleransi.
+        const batasTepatWaktu =
+        waktuMulaiSesi.getTime() +
+        gracePeriodMinutes * 60 * 1000;
 
+        // Tepat di batas toleransi masih tepat waktu.
+        const terlambat =
+        waktuHadir.getTime() > batasTepatWaktu;
+
+        
+        if (
+            terlambat &&
+            (!Number.isSafeInteger(DENDA_KETERLAMBATAN) ||
+                DENDA_KETERLAMBATAN <= 0)
+            ) {
+            return {
+                code: "INVALID_FINE_CONFIG",
+            };
+        }
       // 6. Siapkan data presensi.
-      transaction.create(presensiRef, {
+        transaction.create(presensiRef, {
         sessionId: sesiId,
         kelasId: sesi.kelasId,
         mataPraktikumId: sesi.mataPraktikumId,
         uid,
         nama: user.nama ?? "",
         nim: user.nim ?? "",
-        status: "hadir",
+        status: terlambat ? "terlambat" : "hadir",
+        terlambat,
+        gracePeriodMinutes,
         createdAt: FieldValue.serverTimestamp(),
-      });
+        });
 
       let tagihanId: string | null = null;
 
@@ -239,6 +249,13 @@ router.post("/", authMiddleware, async (_req, res) => {
           success: false,
           message: "Data tanggal atau waktu sesi tidak valid.",
         });
+        return;
+
+        case "INVALID_FINE_CONFIG":
+            res.status(500).json({
+                success: false,
+                message: "Konfigurasi denda belum benar.",
+            });
         return;
 
       case "SUCCESS":

@@ -1,5 +1,21 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import TimePicker from "@/components/ui/timePicker";
+import {
+  getKelasPraktikumById,
+  getSemuaAsprak,
+  getSemuaPraktikan,
+  simpanDistribusiAsprak,
+  simpanDistribusiPraktikan,
+  simpanJadwalKelasPraktikum,
+  type Asprak,
+  type Praktikan,
+} from "@/services/kelasPraktikumService";
+import { listenSemuaLaboratorium } from "@/services/laboratoriumService";
 import { Ionicons } from "@expo/vector-icons";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import { LinearGradient } from "expo-linear-gradient";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Modal,
@@ -9,22 +25,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useEffect, useState } from "react";
-import * as DocumentPicker from "expo-document-picker";
-import * as FileSystem from "expo-file-system/legacy";
-import { LinearGradient } from "expo-linear-gradient";
-import TimePicker from "@/components/ui/timePicker";
-import { listenSemuaLaboratorium } from "@/services/laboratoriumService";
-import {
-  simpanJadwalKelasPraktikum,
-  getKelasPraktikumById,
-  getSemuaAsprak,
-  getSemuaPraktikan,
-  simpanDistribusiAsprak,
-  simpanDistribusiPraktikan,
-  type Asprak,
-  type Praktikan,
-} from "@/services/kelasPraktikumService";
 
 const HARI = [
   "Senin",
@@ -598,6 +598,7 @@ export default function DetailKelasPraktikumScreen() {
                     type="selesai"
                     value={jamSelesai}
                     onChange={setJamSelesai}
+                    startTime={jamMulai}
                   />
                 </View>
               </View>

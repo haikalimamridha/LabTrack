@@ -343,25 +343,6 @@ export default function AsistenDashboard() {
               })
             )}
           </AppCard>
-<<<<<<< HEAD
-
-          {/* INFORMASI LAB */}
-          <AppCard
-            gradientColors={["#39325E", "#292542"]}
-            style={styles.labCard}
-          >
-            <TouchableOpacity
-              style={styles.labButton}
-              onPress={() => router.push("/asprak/lab")}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.labButtonText}>Buka Kelola Lab</Text>
-
-              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
-            </TouchableOpacity>
-          </AppCard>
-=======
->>>>>>> 0981f8d73874fd97aaeee571b308c2efd862b207
         </View>
       </ScrollView>
     </View>

@@ -203,6 +203,35 @@ export async function getKelasPraktikumByMataPraktikum(
 }
 
 // ==============================
+// GET SEMUA KELAS PRAKTIKUM AKTIF
+// ==============================
+
+export async function getSemuaKelasPraktikumAktif(): Promise<KelasPraktikum[]> {
+  const q = query(
+    kelasPraktikumRef,
+    where("aktif", "==", true)
+  );
+
+  const snapshot = await getDocs(q);
+
+  return snapshot.docs.map((document) => {
+    const data = document.data();
+
+    return {
+      id: document.id,
+      nama: data.nama,
+      kode: data.kode,
+      mataPraktikumId: data.mataPraktikumId,
+      aktif: data.aktif,
+      gracePeriod: data.gracePeriod ?? 0,
+      jadwal: data.jadwal,
+      distribusiAsprak: data.distribusiAsprak ?? [],
+      distribusiPraktikan: data.distribusiPraktikan ?? [],
+    };
+  });
+}
+
+// ==============================
 // SIMPAN JADWAL & LABORATORIUM
 // ==============================
 

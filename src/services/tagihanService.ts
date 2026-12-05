@@ -75,6 +75,16 @@ export function subscribeTagihanSaya(
   );
 }
 
+async function parseJsonSafe<T>(response: Response): Promise<T | null> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
 // Meminta backend membuat atau mengambil transaksi Midtrans
 export async function buatPembayaran(
   tagihanId: string
@@ -98,10 +108,10 @@ export async function buatPembayaran(
     }
   );
 
-  const result = (await response.json()) as HasilPembayaran;
+  const result = await parseJsonSafe<HasilPembayaran>(response);
 
-  if (!response.ok || !result.success) {
-    throw new Error(result.message || "Gagal membuat pembayaran.");
+  if (!response.ok || !result?.success) {
+    throw new Error(result?.message || "Gagal membuat pembayaran.");
   }
 
   if (!result.data?.paymentUrl) {
@@ -109,4 +119,41 @@ export async function buatPembayaran(
   }
 
   return result;
+}
+
+// Membuat tagihan dummy dan langsung meminta pembayaran.
+export async function buatPembayaranUjiCoba() {
+  const currentUser = auth.currentUser;
+
+  if (!currentUser) {
+    throw new Error("Kamu belum login.");
+  }
+
+  const token = await getIdToken(currentUser);
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/tagihan/test`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  const result = await parseJsonSafe<{
+    success: boolean;
+    message?: string;
+    data?: { tagihanId?: string };
+  }>(response);
+
+  if (!response.ok || !result?.success || !result.data?.tagihanId) {
+    throw new Error(
+      result?.message || "Gagal membuat tagihan uji coba."
+    );
+  }
+
+  // Gunakan endpoint pembayaran Midtrans yang sudah ada.
+  return buatPembayaran(result.data.tagihanId);
 }

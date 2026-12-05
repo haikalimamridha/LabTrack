@@ -5,6 +5,8 @@ import {
     type Tagihan,
 } from "@/services/tagihanService";
 
+import { buatPembayaranUjiCoba } from "@/services/tagihanService";
+
 import BackButton from "@/components/ui/backButton";
 
 import { firestore } from "@/config/firebase";
@@ -30,6 +32,7 @@ export default function TagihanScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [membayarId, setMembayarId] = useState<string | null>(null);
+  const [loadingUjiCoba, setLoadingUjiCoba] = useState(false);
 
   type InfoSesi = {
     mataPraktikum?: string;
@@ -89,8 +92,15 @@ export default function TagihanScreen() {
 
         const hasil = await Promise.all(
         belumDimuat.map(async (id) => {
+            if (id === "test_sesi") {
+            return [
+                id,
+                { mataPraktikum: "Uji Coba Pembayaran" },
+            ] as const;
+            }
+
             try {
-            const sesiRef = doc(firestore, "sesi", id);
+            const sesiRef = doc(firestore, "sessions", id);
             const sesiSnap = await getDoc(sesiRef);
 
             if (!sesiSnap.exists()) {
@@ -163,7 +173,32 @@ export default function TagihanScreen() {
       year: "numeric",
     });
   };
+    const handleBayarUjiCoba = async () => {
+        try {
+            setLoadingUjiCoba(true);
 
+            console.log("Memulai pembayaran uji coba...");
+
+            const hasil = await buatPembayaranUjiCoba();
+
+            console.log("Respons pembayaran:", hasil);
+
+            if (!hasil.success || !hasil.data?.paymentUrl) {
+            throw new Error(hasil.message || "URL pembayaran tidak tersedia.");
+            }
+
+            await Linking.openURL(hasil.data.paymentUrl);
+        } catch (error: any) {
+            console.error("Pembayaran uji coba gagal:", error);
+
+            Alert.alert(
+            "Pembayaran Gagal",
+            error.message || "Terjadi kesalahan."
+            );
+        } finally {
+            setLoadingUjiCoba(false);
+        }
+    };
     const formatTanggal = (value: any) => {
     if (!value) return "-";
 
@@ -458,6 +493,32 @@ export default function TagihanScreen() {
                 </View>
               </View>
             </View>
+
+            <TouchableOpacity
+              onPress={handleBayarUjiCoba}
+              disabled={loadingUjiCoba}
+              style={[
+                styles.payButton,
+                { marginBottom: 20 },
+                loadingUjiCoba && styles.payButtonDisabled,
+              ]}
+              activeOpacity={0.85}
+            >
+              {loadingUjiCoba ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <MaterialCommunityIcons
+                    name="flask-outline"
+                    size={18}
+                    color="#FFFFFF"
+                  />
+                  <Text style={styles.payButtonText}>
+                    Bayar Denda Uji Coba - Rp5.000
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
 
             <View style={styles.listHeading}>
               <Text style={styles.sectionTitle}>Riwayat Tagihan</Text>
