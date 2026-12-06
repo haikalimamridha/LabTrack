@@ -22,6 +22,8 @@ import {
   setDoc,
 } from '@react-native-firebase/firestore';
 
+import { hubungkanEnrollmentPraktikan } from '@/services/penempatanPraktikanService';
+
 import { auth, firestore } from '@/config/firebase';
 
 export type UserRole = 'praktikan' | 'asprak' | 'aslab';
@@ -43,7 +45,7 @@ export interface RegisterData {
   nim: string;
   angkatan: string;
   jurusan: string;
-  kelasId: string;
+  kelasId?: string;
 }
 
 interface AuthContextType {
@@ -87,7 +89,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!mounted) return;
 
           if (snapshot.exists()) {
-            setProfile(snapshot.data() as UserProfile);
+            const loadedProfile = snapshot.data() as UserProfile;
+            setProfile(loadedProfile);
+            if (loadedProfile.role === 'praktikan' && loadedProfile.nim) {
+              // Retry auto-link saat login jika proses setelah registrasi sebelumnya gagal.
+              void hubungkanEnrollmentPraktikan(
+                loadedProfile.nim,
+                loadedProfile.uid,
+                loadedProfile.email,
+              ).catch((error) => console.warn('Auto-link enrollment belum berhasil:', error));
+            }
           } else {
             setProfile(null);
           }
@@ -111,19 +122,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = async (data: RegisterData, password: string) => {
     const email = data.email.trim().toLowerCase();
-    const kelasId = data.kelasId.trim();
-
-    if (!kelasId) {
-      throw new Error('Silakan pilih kelas terlebih dahulu.');
-    }
-
-    // Pastikan kelas masih tersedia dan aktif.
-    const kelasRef = doc(firestore, 'kelas', kelasId);
-    const kelasSnapshot = await getDoc(kelasRef);
-
-    if (!kelasSnapshot.exists() || kelasSnapshot.data()?.aktif !== true) {
-      throw new Error('Kelas tidak tersedia atau sudah tidak aktif.');
-    }
+    const nim = data.nim.trim();
+    if (!nim) throw new Error('NIM wajib diisi.');
 
     // Membuat akun Firebase Authentication.
     const credential = await createUserWithEmailAndPassword(
@@ -138,11 +138,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       uid,
       nama: data.nama.trim(),
       email,
-      nim: data.nim.trim(),
+      nim,
       angkatan: data.angkatan.trim(),
       jurusan: data.jurusan.trim(),
       role: 'praktikan',
-      kelasId,
+      // Kelas tidak lagi ditentukan saat registrasi. Keanggotaan ditentukan
+      // oleh enrollment per jadwal yang dicocokkan menggunakan NIM.
+      kelasId: null,
     };
 
     // Menyimpan profil praktikan ke Firestore.
@@ -152,6 +154,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ...newProfile,
       createdAt: serverTimestamp(),
     });
+
+    // Auto-link seluruh enrollment pending yang NIM-nya cocok.
+    // Kegagalan auto-link tidak membatalkan akun yang sudah berhasil dibuat;
+    // proses akan dicoba kembali saat pengguna login berikutnya.
+    try {
+      await hubungkanEnrollmentPraktikan(nim, uid, email);
+    } catch (error) {
+      console.warn('Akun berhasil dibuat, tetapi auto-link enrollment tertunda:', error);
+    }
 
     setUser(credential.user);
     setProfile(newProfile);

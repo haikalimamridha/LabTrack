@@ -13,6 +13,7 @@ import {
   pesanError,
   subscribeKehadiranSesi,
   subscribePesertaKelas,
+  subscribeSesi,
   subscribeSesiAsprak,
   tutupSesiDb,
   ubahSesiDb,
@@ -69,26 +70,27 @@ export function SesiProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setError(null);
 
-    // Hanya asprak yang memuat semua sesi.
-    if (!uid || role !== "asprak") {
+    // Aslab dapat melihat sesi seluruh jadwal yang dikelolanya.
+    // Asprak hanya melihat sesi yang ditugaskan kepadanya.
+    if (!uid || (role !== "asprak" && role !== "aslab")) {
       setDaftarSesi([]);
       setLoading(false);
       return;
     }
 
     setLoading(true);
-    const stop = subscribeSesiAsprak(
-      uid,
-      (data) => {
-        setDaftarSesi(data);
-        setLoading(false);
-      },
-      (e) => {
-        console.error("Listener sesi gagal:", e);
-        setError(pesanError(e, "Kamu tidak punya akses ke data sesi."));
-        setLoading(false);
-      },
-    );
+    const onData = (data: Sesi[]) => {
+      setDaftarSesi(data);
+      setLoading(false);
+    };
+    const onError = (e: Error) => {
+      console.error("Listener sesi gagal:", e);
+      setError(pesanError(e, "Kamu tidak punya akses ke data sesi."));
+      setLoading(false);
+    };
+    const stop = role === "aslab"
+      ? subscribeSesi(null, onData, onError)
+      : subscribeSesiAsprak(uid, onData, onError);
 
     return stop;
   }, [uid, role]);

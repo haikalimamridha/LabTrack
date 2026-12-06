@@ -3,12 +3,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
   serverTimestamp,
   updateDoc,
-  where
+  where,
+  writeBatch,
 } from "@react-native-firebase/firestore";
 
 import { API_BASE_URL } from "@/config/api";
@@ -16,6 +18,7 @@ import { getIdToken } from "@react-native-firebase/auth";
 
 import { auth, firestore } from "@/config/firebase";
 import type { UserProfile } from "@/context/AuthContext";
+import { subscribePenempatanSaya } from "@/services/penempatanPraktikanService";
 
 // ---------------------------------------------------------------------------
 // Tipe
@@ -95,7 +98,10 @@ export type Jadwal = {
   waktuMulai: string;
   waktuSelesai: string;
   asisten: string; // nama asprak (tampilan), diisi dari akun yang login
-  asprakUid?: string; // uid asprak pembuat/penanggung jawab jadwal
+  asprakUid?: string; // kompatibilitas data jadwal lama
+  kodeJadwal?: string;
+  createdBy?: string;
+  gracePeriodMinutes: number;
 };
 
 export type JadwalInput = Omit<Jadwal, "id">;
@@ -173,6 +179,9 @@ function toJadwal(id: string, d: Data): Jadwal {
     waktuSelesai: d.waktuSelesai ?? "",
     asisten: d.asisten ?? "",
     asprakUid: d.asprakUid ?? undefined,
+    kodeJadwal: d.kodeJadwal ?? d.kode ?? "",
+    createdBy: d.createdBy ?? undefined,
+    gracePeriodMinutes: Number(d.gracePeriodMinutes ?? GRACE_DEFAULT_MENIT),
   };
 }
 
@@ -309,19 +318,159 @@ export function pesanError(
 // Jadwal
 // ---------------------------------------------------------------------------
 
-/** kelasId null = semua jadwal (untuk asprak). */
+/** kelasId null = semua jadwal. */
 export function subscribeJadwal(
   kelasId: string | null,
   cb: (data: Jadwal[]) => void,
   onError: (e: Error) => void,
 ): Unsubscribe {
-  const col = collection(firestore, "schedules");
-  const q = kelasId ? query(col, where("kelasId", "==", kelasId)) : query(col);
-  return onSnapshot(
-    q,
-    (snap) => cb(snap.docs.map((d) => toJadwal(d.id, d.data()))),
+  const schedulesCol = collection(firestore, "schedules");
+  const penugasanCol = collection(firestore, "penugasanAsprak");
+
+  const jadwalQuery = kelasId
+    ? query(schedulesCol, where("kelasId", "==", kelasId))
+    : query(schedulesCol);
+
+  const penugasanQuery = query(
+    penugasanCol,
+    where("aktif", "==", true),
+  );
+
+  let daftarJadwal: Jadwal[] = [];
+  let daftarPenugasan: any[] = [];
+
+  let jadwalLoaded = false;
+  let penugasanLoaded = false;
+
+  const emitData = () => {
+    if (!jadwalLoaded || !penugasanLoaded) return;
+
+    const hasil = daftarJadwal.map((jadwal) => {
+      const penugasan = daftarPenugasan.filter(
+        (item) => item.scheduleId === jadwal.id,
+      );
+
+      const namaAsprak = penugasan
+        .map((item) => item.nama || item.nim || "Asprak")
+        .join(", ");
+
+      return {
+        ...jadwal,
+        asisten: namaAsprak,
+        asprakUid: penugasan.length === 1
+          ? penugasan[0].uid
+          : undefined,
+      };
+    });
+
+    cb(hasil);
+  };
+
+  const stopJadwal = onSnapshot(
+    jadwalQuery,
+    (snap) => {
+      daftarJadwal = snap.docs.map((d) =>
+        toJadwal(d.id, d.data()),
+      );
+
+      jadwalLoaded = true;
+      emitData();
+    },
     onError,
   );
+
+  const stopPenugasan = onSnapshot(
+    penugasanQuery,
+    (snap) => {
+      daftarPenugasan = snap.docs.map((d) => d.data());
+
+      penugasanLoaded = true;
+      emitData();
+    },
+    onError,
+  );
+
+  return () => {
+    stopJadwal();
+    stopPenugasan();
+  };
+}
+
+
+/**
+ * Listener jadwal berdasarkan enrollment aktif milik Praktikan.
+ * Setiap scheduleId diambil secara langsung agar Security Rules
+ * dapat memeriksa hak akses Praktikan terhadap dokumen tersebut.
+ */
+export function subscribeJadwalPenempatan(
+  uid: string,
+  cb: (data: Jadwal[]) => void,
+  onError: (e: Error) => void,
+): Unsubscribe {
+  const stopJadwal = new Map<string, Unsubscribe>();
+  const jadwalPerId = new Map<string, Jadwal>();
+
+  const emit = () => {
+    cb(Array.from(jadwalPerId.values()));
+  };
+
+  const stopPenempatan = subscribePenempatanSaya(
+    uid,
+    (penempatan) => {
+      const scheduleIds = new Set(
+        penempatan
+          .map((item) => item.scheduleId)
+          .filter((id): id is string => Boolean(id)),
+      );
+
+      // Hentikan listener untuk enrollment yang sudah tidak aktif.
+      for (const [scheduleId, stop] of stopJadwal.entries()) {
+        if (!scheduleIds.has(scheduleId)) {
+          stop();
+          stopJadwal.delete(scheduleId);
+          jadwalPerId.delete(scheduleId);
+        }
+      }
+
+      // Pasang listener untuk setiap jadwal yang baru ditemukan.
+      for (const scheduleId of scheduleIds) {
+        if (stopJadwal.has(scheduleId)) continue;
+
+        const stop = onSnapshot(
+          doc(firestore, "schedules", scheduleId),
+          (snap) => {
+            if (snap.exists()) {
+              jadwalPerId.set(
+                scheduleId,
+                toJadwal(snap.id, snap.data()),
+              );
+            } else {
+              jadwalPerId.delete(scheduleId);
+            }
+
+            emit();
+          },
+          onError,
+        );
+
+        stopJadwal.set(scheduleId, stop);
+      }
+
+      // Jika Praktikan belum punya enrollment aktif.
+      if (scheduleIds.size === 0) {
+        jadwalPerId.clear();
+        emit();
+      }
+    },
+    onError,
+  );
+
+  return () => {
+    stopPenempatan();
+    stopJadwal.forEach((stop) => stop());
+    stopJadwal.clear();
+    jadwalPerId.clear();
+  };
 }
 
 /** Hanya jadwal milik asprak ini (FR-11). */
@@ -330,15 +479,45 @@ export function subscribeJadwalAsprak(
   cb: (data: Jadwal[]) => void,
   onError: (e: Error) => void,
 ): Unsubscribe {
-  const q = query(
-    collection(firestore, "schedules"),
-    where("asprakUid", "==", uid),
+  // Jadwal Asprak ditentukan dari collection penugasanAsprak, bukan asprakUid
+  // pada dokumen schedules. Setelah daftar penugasan berubah, ambil jadwal terkait.
+  const tugasQuery = query(
+    collection(firestore, "penugasanAsprak"),
+    where("uid", "==", uid),
+    where("aktif", "==", true),
   );
-  return onSnapshot(
-    q,
-    (snap) => cb(snap.docs.map((d) => toJadwal(d.id, d.data()))),
-    onError,
-  );
+  let requestId = 0;
+  return onSnapshot(tugasQuery, async (tugasSnap) => {
+    const currentRequest = ++requestId;
+    try {
+      // Ambil nama Asprak dari dokumen penugasan, karena field `asisten`
+      // pada schedules merupakan field lama dan tidak otomatis diperbarui.
+      const namaPerJadwal = new Map<string, string[]>();
+      tugasSnap.docs.forEach((tugas) => {
+        const data = tugas.data();
+        const scheduleId = String(data.scheduleId ?? "");
+        if (!scheduleId) return;
+        const nama = String(data.nama ?? "").trim();
+        if (!nama) return;
+        const daftarNama = namaPerJadwal.get(scheduleId) ?? [];
+        if (!daftarNama.includes(nama)) daftarNama.push(nama);
+        namaPerJadwal.set(scheduleId, daftarNama);
+      });
+      const ids = new Set(tugasSnap.docs.map((d) => String(d.data().scheduleId ?? "")).filter(Boolean));
+      if (!ids.size) { cb([]); return; }
+      const jadwalSnap = await getDocs(collection(firestore, "schedules"));
+      if (currentRequest !== requestId) return;
+      cb(jadwalSnap.docs
+        .filter((d) => ids.has(d.id))
+        .map((d) => {
+          const jadwal = toJadwal(d.id, d.data());
+          const namaAsprak = namaPerJadwal.get(d.id) ?? [];
+          return { ...jadwal, asisten: namaAsprak.length ? namaAsprak.join(", ") : (jadwal.asisten || "Belum ditugaskan") };
+        }));
+    } catch (e) {
+      onError(e as Error);
+    }
+  }, onError);
 }
 
 /**
@@ -363,14 +542,221 @@ export function subscribeJadwalLab(
   );
 }
 
-export const buatJadwal = (input: JadwalInput) =>
-  addDoc(collection(firestore, "schedules"), {
-    ...input,
-    createdAt: serverTimestamp(),
+
+/**
+ * Mengubah format waktu HH:mm menjadi menit.
+ */
+
+function waktuKeMenit(waktu: string): number {
+  const match = waktu.trim().match(/^(\d{1,2})[.:](\d{2})$/);
+
+  if (!match) {
+    throw new Error(`Format waktu tidak valid: ${waktu}`);
+  }
+
+  const jam = Number(match[1]);
+  const menit = Number(match[2]);
+
+  if (jam > 23 || menit > 59) {
+    throw new Error(`Format waktu tidak valid: ${waktu}`);
+  }
+
+  return jam * 60 + menit;
+}
+
+
+/**
+ * Memeriksa apakah jadwal bentrok dengan jadwal lain.
+ * Jadwal bentrok jika hari dan lab sama serta waktunya beririsan.
+ */
+
+async function cekJadwalBentrok(
+  input: Pick<JadwalInput, "hari" | "labId" | "waktuMulai" | "waktuSelesai">,
+  excludeId?: string,
+): Promise<void> {
+  const snapshot = await getDocs(
+    collection(firestore, "schedules"),
+  );
+
+  const mulaiBaru = waktuKeMenit(input.waktuMulai);
+  const selesaiBaru = waktuKeMenit(input.waktuSelesai);
+
+  console.log("=== DEBUG CEK JADWAL BENTROK ===");
+  console.log("Input jadwal baru:", input);
+  console.log("Jumlah jadwal terbaca:", snapshot.size);
+
+  const jadwalBentrok = snapshot.docs.find((d) => {
+    if (excludeId && d.id === excludeId) return false;
+
+    const data = d.data();
+
+    console.log("Membandingkan dengan:", {
+      id: d.id,
+      hari: data.hari,
+      labId: data.labId,
+      waktuMulai: data.waktuMulai,
+      waktuSelesai: data.waktuSelesai,
+    });
+
+    const hariSama =
+      String(data.hari ?? "").trim().toLowerCase() ===
+      input.hari.trim().toLowerCase();
+
+    const labSama = data.labId === input.labId;
+
+    if (!hariSama || !labSama) return false;
+
+    const mulaiLama = waktuKeMenit(data.waktuMulai);
+    const selesaiLama = waktuKeMenit(data.waktuSelesai);
+
+    const bentrok =
+      mulaiBaru < selesaiLama &&
+      selesaiBaru > mulaiLama;
+
+    console.log("Hasil perbandingan:", {
+      hariSama,
+      labSama,
+      mulaiBaru,
+      selesaiBaru,
+      mulaiLama,
+      selesaiLama,
+      bentrok,
+    });
+
+    return bentrok;
   });
 
-export const ubahJadwal = (id: string, input: Partial<JadwalInput>) =>
-  updateDoc(doc(firestore, "schedules", id), input);
+  if (jadwalBentrok) {
+    const data = jadwalBentrok.data();
+
+    throw new Error(
+      `Jadwal bentrok dengan jadwal ${data.mataPraktikum ?? "lainnya"} ` +
+      `(${data.kelas ?? "-"}) di laboratorium yang sama, ` +
+      `pada ${data.waktuMulai}–${data.waktuSelesai}.`,
+    );
+  }
+}
+
+
+
+export async function buatJadwal(input: JadwalInput) {
+  const mulai = waktuKeMenit(input.waktuMulai);
+  const selesai = waktuKeMenit(input.waktuSelesai);
+
+  if (mulai >= selesai) {
+    throw new Error("Jam selesai harus lebih besar dari jam mulai.");
+  }
+
+  // Periksa bentrok hari, laboratorium, dan waktu.
+  await cekJadwalBentrok(input);
+
+  return addDoc(collection(firestore, "schedules"), {
+    ...input,
+    gracePeriodMinutes:
+      input.gracePeriodMinutes ?? GRACE_DEFAULT_MENIT,
+    createdAt: serverTimestamp(),
+  });
+}
+
+
+/**
+ * Import jadwal secara atomik. Semua baris divalidasi terhadap jadwal lama
+ * dan satu sama lain sebelum satu pun dokumen ditulis.
+ */
+export async function buatJadwalBulk(inputs: JadwalInput[]) {
+  if (!inputs.length) throw new Error("Tidak ada baris jadwal untuk diimpor.");
+  if (inputs.length > 450) throw new Error("Maksimal 450 jadwal per sekali import.");
+
+  const snapshot = await getDocs(collection(firestore, "schedules"));
+  const existing = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as any));
+  const parsed = inputs.map((input, index) => {
+    const mulai = waktuKeMenit(input.waktuMulai);
+    const selesai = waktuKeMenit(input.waktuSelesai);
+    if (mulai >= selesai) {
+      throw new Error(`Baris ${index + 2}: jam selesai harus lebih besar dari jam mulai.`);
+    }
+    if (!input.kelas?.trim() || !input.mataPraktikumId || !input.labId || !input.hari) {
+      throw new Error(`Baris ${index + 2}: data jadwal belum lengkap.`);
+    }
+    if (!Number.isInteger(input.gracePeriodMinutes) || input.gracePeriodMinutes < 0 || input.gracePeriodMinutes > 180) {
+      throw new Error(`Baris ${index + 2}: grace period harus 0 sampai 180 menit.`);
+    }
+    return { input, mulai, selesai, line: index + 2 };
+  });
+
+  for (let i = 0; i < parsed.length; i++) {
+    const a = parsed[i];
+    const conflictExisting = existing.find((old) => {
+      const sameDay = String(old.hari ?? "").trim().toLowerCase() === a.input.hari.trim().toLowerCase();
+      if (!sameDay || old.labId !== a.input.labId) return false;
+      const oldStart = waktuKeMenit(String(old.waktuMulai ?? ""));
+      const oldEnd = waktuKeMenit(String(old.waktuSelesai ?? ""));
+      return a.mulai < oldEnd && a.selesai > oldStart;
+    });
+    if (conflictExisting) {
+      throw new Error(`Baris ${a.line}: bentrok dengan jadwal ${conflictExisting.mataPraktikum ?? "lainnya"} (Kelas ${conflictExisting.kelas ?? "-"}) ${conflictExisting.waktuMulai}–${conflictExisting.waktuSelesai}.`);
+    }
+    for (let j = 0; j < i; j++) {
+      const b = parsed[j];
+      const sameDay = a.input.hari.trim().toLowerCase() === b.input.hari.trim().toLowerCase();
+      if (sameDay && a.input.labId === b.input.labId && a.mulai < b.selesai && a.selesai > b.mulai) {
+        throw new Error(`Baris ${a.line}: bentrok dengan baris ${b.line} pada CSV (laboratorium dan waktunya sama/beririsan).`);
+      }
+    }
+  }
+
+  const batch = writeBatch(firestore);
+  parsed.forEach(({ input }) => {
+    const ref = doc(collection(firestore, "schedules"));
+    batch.set(ref, {
+      ...input,
+      gracePeriodMinutes: input.gracePeriodMinutes ?? GRACE_DEFAULT_MENIT,
+      createdAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+  return inputs.length;
+}
+
+
+export async function ubahJadwal(
+  id: string,
+  input: Partial<JadwalInput>,
+) {
+  // Ambil jadwal yang sedang diedit.
+  const jadwalRef = doc(firestore, "schedules", id);
+  const jadwalSnap = await getDoc(jadwalRef);
+
+  if (!jadwalSnap.exists()) {
+    throw new Error("Jadwal tidak ditemukan.");
+  }
+
+  // Gabungkan data lama dengan perubahan baru.
+  const jadwalLama = toJadwal(
+    jadwalSnap.id,
+    jadwalSnap.data(),
+  );
+
+  const jadwalBaru = {
+    ...jadwalLama,
+    ...input,
+  };
+
+  // Validasi rentang waktu.
+  const mulai = waktuKeMenit(jadwalBaru.waktuMulai);
+  const selesai = waktuKeMenit(jadwalBaru.waktuSelesai);
+
+  if (mulai >= selesai) {
+    throw new Error("Jam selesai harus lebih besar dari jam mulai.");
+  }
+
+  // Periksa bentrok, kecualikan jadwal yang sedang diedit.
+  await cekJadwalBentrok(jadwalBaru, id);
+
+  // Simpan perubahan.
+  return updateDoc(jadwalRef, input);
+}
+
 
 export const hapusJadwal = (id: string) =>
   deleteDoc(doc(firestore, "schedules", id));
@@ -398,6 +784,66 @@ export function subscribeSesi(
     onError,
   );
 }
+
+
+/**
+ * Listener sesi berdasarkan beberapa scheduleId milik Praktikan.
+ * Setiap jadwal dapat memiliki banyak sesi.
+ */
+export function subscribeSesiJadwal(
+  scheduleIds: string[],
+  cb: (data: Sesi[]) => void,
+  onError: (e: Error) => void,
+): Unsubscribe {
+  const ids = [...new Set(scheduleIds.filter(Boolean))];
+  const stops: Unsubscribe[] = [];
+  const sesiPerJadwal = new Map<string, Sesi[]>();
+
+  const emit = () => {
+    const gabungan = new Map<string, Sesi[] extends never ? never : Sesi>();
+
+    sesiPerJadwal.forEach((daftar) => {
+      daftar.forEach((sesi) => gabungan.set(sesi.id, sesi));
+    });
+
+    cb(
+      Array.from(gabungan.values()).sort((a, b) =>
+        b.tanggal.localeCompare(a.tanggal),
+      ),
+    );
+  };
+
+  if (ids.length === 0) {
+    cb([]);
+    return () => {};
+  }
+
+  ids.forEach((scheduleId) => {
+    const q = query(
+      collection(firestore, "sessions"),
+      where("scheduleId", "==", scheduleId),
+    );
+
+    const stop = onSnapshot(
+      q,
+      (snap) => {
+        sesiPerJadwal.set(
+          scheduleId,
+          snap.docs.map((d) => toSesi(d.id, d.data())),
+        );
+        emit();
+      },
+      onError,
+    );
+
+    stops.push(stop);
+  });
+
+  return () => {
+    stops.forEach((stop) => stop());
+  };
+}
+
 
 /** Hanya sesi yang menjadi tanggung jawab asprak ini (FR-11). */
 export function subscribeSesiAsprak(

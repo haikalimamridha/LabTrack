@@ -10,6 +10,7 @@ import { firestore } from "@/config/firebase";
 export type MataPraktikum = {
   id: string;
   nama: string;
+  kode?: string;
   aktif: boolean;
 };
 
@@ -23,6 +24,7 @@ export async function getMataPraktikumAktif(): Promise<MataPraktikum[]> {
   return snapshot.docs.map((item) => ({
     id: item.id,
     nama: item.data().nama,
+    kode: item.data().kode ?? "",
     aktif: item.data().aktif,
   }));
 }

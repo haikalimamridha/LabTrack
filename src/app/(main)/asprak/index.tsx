@@ -9,7 +9,6 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
 
 import {
   ActivityIndicator,
@@ -22,56 +21,15 @@ import {
 
 import { formatTanggal, waktuMulaiSesi } from "@/services/sessionService";
 
-import {
-  listenLaboratorium,
-  type Laboratorium,
-} from "@/services/laboratoriumService";
-
 export default function AsistenDashboard() {
   const router = useRouter();
-  const { profile, logout } = useAuth();
+  const { profile } = useAuth();
 
   const { daftarSesi, loading, error } = useSesi();
 
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [daftarLab, setDaftarLab] = useState<Laboratorium[]>([]);
-
-  useEffect(() => {
-    const unsubscribe = listenLaboratorium(
-      (data) => {
-        setDaftarLab(data);
-      },
-      (error) => {
-        console.error("Gagal memuat laboratorium:", error);
-      },
-    );
-
-    return unsubscribe;
-  }, []);
 
   // Data profil
   const namaAsisten = profile?.nama ?? "Asisten";
-  const nimAsisten = profile?.nim ?? "-";
-  const angkatanAsisten = profile?.angkatan ?? "-";
-  const jurusanAsisten = profile?.jurusan ?? "-";
-
-  const inisial = namaAsisten
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((kata) => kata[0])
-    .join("")
-    .toUpperCase();
-
-  // Logout
-  const handleLogout = async () => {
-    try {
-      await logout();
-      router.replace("/login");
-    } catch (error) {
-      console.error("Gagal logout:", error);
-    }
-  };
 
   // Ringkasan sesi
   const totalSesi = daftarSesi.length;
@@ -119,16 +77,6 @@ export default function AsistenDashboard() {
       icon: "map-marker-radius-outline" as const,
       onPress: () => router.push("/maps"),
     },
-    {
-      label: "Dashboard",
-      icon: "view-dashboard-outline" as const,
-      onPress: () => router.push("/asprak/dashboard"),
-    },
-    {
-      label: "Kelola Lab",
-      icon: "flask-outline" as const,
-      onPress: () => router.push("/asprak/lab"),
-    },
   ];
 
   return (
@@ -169,7 +117,7 @@ export default function AsistenDashboard() {
             <TouchableOpacity
               style={styles.notifButton}
               activeOpacity={0.8}
-              onPress={() => router.push("/asprak/jadwal")}
+              onPress={() => router.push("/asprak/sesi")}
             >
               <Ionicons
                 name="notifications-outline"
@@ -335,7 +283,7 @@ export default function AsistenDashboard() {
                       />
 
                       <Text style={styles.sessionMeta}>
-                        {daftarLab.find((lab) => lab.id === item.labId)?.nama}
+                        {item.labId || "Lab belum ditentukan"}
                       </Text>
                     </View>
                   </View>
@@ -343,25 +291,7 @@ export default function AsistenDashboard() {
               })
             )}
           </AppCard>
-<<<<<<< HEAD
 
-          {/* INFORMASI LAB */}
-          <AppCard
-            gradientColors={["#39325E", "#292542"]}
-            style={styles.labCard}
-          >
-            <TouchableOpacity
-              style={styles.labButton}
-              onPress={() => router.push("/asprak/lab")}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.labButtonText}>Buka Kelola Lab</Text>
-
-              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
-            </TouchableOpacity>
-          </AppCard>
-=======
->>>>>>> 0981f8d73874fd97aaeee571b308c2efd862b207
         </View>
       </ScrollView>
     </View>
@@ -637,57 +567,4 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
-  // Lab
-  labCard: {
-    borderRadius: 22,
-    padding: 20,
-  },
-
-  labContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: 18,
-  },
-
-  labIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  labInfo: {
-    flex: 1,
-  },
-
-  labTitle: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "700",
-    marginBottom: 5,
-  },
-
-  labDescription: {
-    color: "#AAA4C5",
-    fontSize: 11,
-    lineHeight: 17,
-  },
-
-  labButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-    backgroundColor: "#6544B5",
-    paddingVertical: 12,
-    borderRadius: 13,
-  },
-
-  labButtonText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
-  },
 });

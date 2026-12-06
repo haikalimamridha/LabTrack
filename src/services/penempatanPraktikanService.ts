@@ -1,251 +1,83 @@
 import {
-  collection,
-  doc,
-  onSnapshot,
-  query,
-  runTransaction,
-  serverTimestamp,
-  where,
-} from "firebase/firestore";
-
+  collection, doc, getDocs, onSnapshot, query, runTransaction,
+  serverTimestamp, where, writeBatch, updateDoc,
+} from "@react-native-firebase/firestore";
 import { firestore } from "@/config/firebase";
 import type { PenempatanPraktikan } from "@/types/managementLab";
 
 const COLLECTION = "penempatanPraktikan";
 const HISTORI_COLLECTION = "historiPenempatanPraktikan";
 
-// =====================================================
-// MENEMPATKAN PRAKTIKAN
-// =====================================================
+type InputPenempatan = Omit<PenempatanPraktikan, "id" | "createdAt" | "updatedAt" | "tanggalMulai" | "tanggalSelesai" | "status"> & { status?: "pending" | "active" };
 
-export async function tempatkanPraktikan(
-  input: Omit<
-    PenempatanPraktikan,
-    "id" | "createdAt" | "updatedAt" | "tanggalMulai" | "tanggalSelesai"
-  >
-) {
-  const id = `${input.uid}_${input.mataPraktikumId}`;
+export function buatIdPenempatan(scheduleId: string, nim: string) {
+  const nimAman = nim.trim().replace(/[^a-zA-Z0-9_-]/g, "_");
+  return `${scheduleId}_${nimAman}`;
+}
 
-  const penempatanRef = doc(firestore, COLLECTION, id);
-  const historiRef = doc(collection(firestore, HISTORI_COLLECTION));
-
-  return runTransaction(firestore, async (transaction) => {
-    const existing = await transaction.get(penempatanRef);
-
-    if (existing.exists() && existing.data().aktif) {
-      throw new Error(
-        "Praktikan sudah memiliki penempatan aktif pada mata praktikum ini."
-      );
-    }
-
-    transaction.set(penempatanRef, {
-      ...input,
-      id,
-      aktif: true,
-      tanggalMulai: serverTimestamp(),
-      tanggalSelesai: null,
-      createdAt: existing.exists()
-        ? existing.data().createdAt
-        : serverTimestamp(),
-      updatedAt: serverTimestamp(),
+export async function tempatkanPraktikan(input: InputPenempatan) {
+  const nim = input.nim.trim();
+  if (!nim) throw new Error("NIM praktikan wajib diisi.");
+  if (!input.scheduleId) throw new Error("Jadwal praktikum belum dipilih.");
+  const id = buatIdPenempatan(input.scheduleId, nim);
+  const ref = doc(firestore, COLLECTION, id);
+  const historyRef = doc(collection(firestore, HISTORI_COLLECTION));
+  const status = input.uid ? "active" : "pending";
+  return runTransaction(firestore, async (tx) => {
+    const existing = await tx.get(ref);
+    if (existing.exists() && existing.data()?.aktif) throw new Error("Praktikan dengan NIM tersebut sudah terdaftar pada jadwal ini.");
+    tx.set(ref, {
+      ...input, nim, email: input.email?.trim().toLowerCase() ?? "", id, status,
+      aktif: true, tanggalMulai: serverTimestamp(), tanggalSelesai: null,
+      createdAt: existing.exists() ? existing.data()?.createdAt : serverTimestamp(), updatedAt: serverTimestamp(),
     });
-
-    transaction.set(historiRef, {
-      uid: input.uid,
-      nama: input.nama,
-      nim: input.nim,
-      mataPraktikumId: input.mataPraktikumId,
-      scheduleId: input.scheduleId,
-      aksi: "penempatan",
-      ditambahkanOleh: input.ditambahkanOleh,
-      createdAt: serverTimestamp(),
+    tx.set(historyRef, {
+      uid: input.uid ?? null, nama: input.nama, nim, mataPraktikumId: input.mataPraktikumId,
+      scheduleId: input.scheduleId, kodeJadwal: input.kodeJadwal ?? "", aksi: "penempatan", status,
+      ditambahkanOleh: input.ditambahkanOleh, createdAt: serverTimestamp(),
     });
   });
 }
 
-// =====================================================
-// REALTIME PRAKTIKAN DALAM SATU JADWAL
-// =====================================================
-
-export function subscribePraktikanJadwal(
-  scheduleId: string,
-  callback: (data: PenempatanPraktikan[]) => void,
-  onError?: (error: Error) => void
-) {
-  const q = query(
-    collection(firestore, COLLECTION),
-    where("scheduleId", "==", scheduleId),
-    where("aktif", "==", true)
-  );
-
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const data: PenempatanPraktikan[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      })) as PenempatanPraktikan[];
-
-      callback(data);
-    },
-    (error) => onError?.(error)
-  );
+export async function tempatkanPraktikanBulk(rows: InputPenempatan[]) {
+  const result = { berhasil: 0, duplikat: 0, gagal: 0, errors: [] as string[] };
+  for (const row of rows) {
+    try { await tempatkanPraktikan(row); result.berhasil += 1; }
+    catch (e: any) {
+      const message = e?.message ?? "Gagal menyimpan enrollment.";
+      if (message.includes("sudah terdaftar")) result.duplikat += 1;
+      else result.gagal += 1;
+      result.errors.push(`${row.nim}: ${message}`);
+    }
+  }
+  return result;
 }
 
-// =====================================================
-// REALTIME PENEMPATAN AKTIF MILIK PRAKTIKAN
-// =====================================================
-
-export function subscribePenempatanSaya(
-  uid: string,
-  callback: (data: PenempatanPraktikan[]) => void,
-  onError?: (error: Error) => void
-) {
-  const q = query(
-    collection(firestore, COLLECTION),
-    where("uid", "==", uid),
-    where("aktif", "==", true)
-  );
-
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const data: PenempatanPraktikan[] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      })) as PenempatanPraktikan[];
-
-      callback(data);
-    },
-    (error) => onError?.(error)
-  );
-}
-
-// =====================================================
-// REALTIME HISTORI PENEMPATAN
-// =====================================================
-
-export function subscribeHistoriPenempatan(
-  uid: string,
-  callback: (data: any[]) => void,
-  onError?: (error: Error) => void
-) {
-  const q = query(
-    collection(firestore, HISTORI_COLLECTION),
-    where("uid", "==", uid)
-  );
-
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const data = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }));
-
-      callback(data);
-    },
-    (error) => onError?.(error)
-  );
-}
-
-// =====================================================
-// PINDAH PRAKTIKAN KE JADWAL LAIN
-// =====================================================
-
-export async function pindahkanPraktikan(
-  penempatanLamaId: string,
-  penempatanBaru: Omit<
-    PenempatanPraktikan,
-    "id" | "createdAt" | "updatedAt" | "tanggalMulai" | "tanggalSelesai"
-  >
-) {
-  const penempatanLamaRef = doc(
-    firestore,
-    COLLECTION,
-    penempatanLamaId
-  );
-
-  const penempatanBaruRef = doc(
-    firestore,
-    COLLECTION,
-    `${penempatanBaru.uid}_${penempatanBaru.mataPraktikumId}`
-  );
-
-  const historiRef = doc(collection(firestore, HISTORI_COLLECTION));
-
-  return runTransaction(firestore, async (transaction) => {
-    const penempatanLama = await transaction.get(penempatanLamaRef);
-
-    if (!penempatanLama.exists()) {
-      throw new Error("Penempatan lama tidak ditemukan.");
-    }
-
-    const dataLama = penempatanLama.data();
-
-    if (!dataLama.aktif) {
-      throw new Error("Penempatan lama sudah tidak aktif.");
-    }
-
-    if (dataLama.uid !== penempatanBaru.uid) {
-      throw new Error("UID praktikan tidak sesuai.");
-    }
-
-    if (
-      dataLama.mataPraktikumId !== penempatanBaru.mataPraktikumId
-    ) {
-      throw new Error(
-        "Perpindahan hanya dapat dilakukan dalam mata praktikum yang sama."
-      );
-    }
-
-    if (dataLama.scheduleId === penempatanBaru.scheduleId) {
-      throw new Error(
-        "Praktikan sudah berada pada jadwal tersebut."
-      );
-    }
-
-    const target = await transaction.get(penempatanBaruRef);
-
-    if (
-      target.exists() &&
-      target.data().aktif &&
-      target.id !== penempatanLamaId
-    ) {
-      throw new Error(
-        "Penempatan aktif praktikan sudah ditemukan."
-      );
-    }
-
-    // Memperbarui dokumen penempatan aktif
-    transaction.set(penempatanBaruRef, {
-      ...penempatanBaru,
-      id: penempatanBaruRef.id,
-      aktif: true,
-      tanggalMulai: serverTimestamp(),
-      tanggalSelesai: null,
-      createdAt: target.exists()
-        ? target.data().createdAt
-        : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    // Menghapus dokumen lama jika ID dokumennya berbeda
-    if (penempatanLamaId !== penempatanBaruRef.id) {
-      transaction.delete(penempatanLamaRef);
-    }
-
-    // Mencatat histori perpindahan
-    transaction.set(historiRef, {
-      uid: penempatanBaru.uid,
-      nama: penempatanBaru.nama,
-      nim: penempatanBaru.nim,
-      mataPraktikumId: penempatanBaru.mataPraktikumId,
-      scheduleIdLama: dataLama.scheduleId,
-      scheduleIdBaru: penempatanBaru.scheduleId,
-      aksi: "pemindahan",
-      ditambahkanOleh: penempatanBaru.ditambahkanOleh,
-      createdAt: serverTimestamp(),
-    });
+export async function hubungkanEnrollmentPraktikan(nimInput: string, uid: string, emailInput?: string) {
+  const nim = nimInput.trim(); const email = emailInput?.trim().toLowerCase() ?? "";
+  if (!nim || !uid) return 0;
+  const q = query(collection(firestore, COLLECTION), where("nim", "==", nim), where("uid", "==", null), where("aktif", "==", true));
+  const snap = await getDocs(q); if (snap.empty) return 0;
+  const batch = writeBatch(firestore); let linked = 0;
+  snap.docs.forEach((item) => {
+    const data = item.data(); const expectedEmail = String(data.email ?? "").trim().toLowerCase();
+    if (expectedEmail && expectedEmail !== email) return;
+    batch.update(item.ref, { uid, status: "active", updatedAt: serverTimestamp() }); linked += 1;
   });
+  if (linked) await batch.commit();
+  return linked;
+}
+
+export function subscribePraktikanJadwal(scheduleId: string, cb: (data: PenempatanPraktikan[]) => void, onError?: (e: Error) => void) {
+  const q = query(collection(firestore, COLLECTION), where("scheduleId", "==", scheduleId), where("aktif", "==", true));
+  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as PenempatanPraktikan[]), (e) => onError?.(e));
+}
+
+export function subscribePenempatanSaya(uid: string, cb: (data: PenempatanPraktikan[]) => void, onError?: (e: Error) => void) {
+  const q = query(collection(firestore, COLLECTION), where("uid", "==", uid), where("aktif", "==", true));
+  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as PenempatanPraktikan[]), (e) => onError?.(e));
+}
+
+export async function nonaktifkanPenempatanPraktikan(id: string) {
+  return updateDoc(doc(firestore, COLLECTION, id), { aktif: false, tanggalSelesai: serverTimestamp(), updatedAt: serverTimestamp() });
 }

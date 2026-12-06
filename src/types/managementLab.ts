@@ -8,11 +8,14 @@ import type { UserRole } from "@/context/AuthContext";
 // PRAKTIKAN - PENEMPATAN KE JADWAL
 export interface PenempatanPraktikan {
   id: string;
-  uid: string;
+  uid: string | null;
   nama: string;
   nim: string;
+  email?: string;
   mataPraktikumId: string;
   scheduleId: string;
+  kodeJadwal?: string;
+  status: "pending" | "active";
   aktif: boolean;
   tanggalMulai?: unknown;
   tanggalSelesai?: unknown;
@@ -28,8 +31,11 @@ export interface PenempatanPraktikan {
 export interface PenugasanAsprak {
   id: string;
   uid: string;
+  nim: string;
   nama: string;
+  email?: string;
   scheduleId: string;
+  kodeJadwal?: string;
   aktif: boolean;
   ditugaskanOleh: string;
   createdAt?: unknown;

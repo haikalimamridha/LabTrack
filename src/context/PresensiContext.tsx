@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useContext,
@@ -10,14 +11,16 @@ import {
   catatKehadiran,
   pesanError,
   subscribeKehadiranSaya,
-  subscribeSesi,
+  subscribeSesiJadwal,
   type Sesi,
 } from "../services/sessionService";
+
+import { subscribePenempatanSaya } from "../services/penempatanPraktikanService";
 import { useAuth } from "./AuthContext";
 
 export type Presensi = {
   sesiId: string;
-  waktuHadir: string; // ISO string
+  waktuHadir: string;
 };
 
 export type HasilPresensi = {
@@ -43,7 +46,6 @@ const PresensiContext = createContext<PresensiContextType | null>(null);
 export function PresensiProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
   const uid = profile?.uid ?? null;
-  const kelasId = profile?.kelasId ?? null;
   const role = profile?.role ?? null;
 
   const [daftarSesi, setDaftarSesi] = useState<Sesi[]>([]);
@@ -55,8 +57,7 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setError(null);
 
-    // Belum login, bukan praktikan, atau belum punya kelas: tidak ada yang dimuat.
-    if (!uid || !kelasId || role !== "praktikan") {
+    if (!uid || role !== "praktikan") {
       setDaftarSesi([]);
       setRiwayat([]);
       setSesiSiap(true);
@@ -64,6 +65,8 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    setDaftarSesi([]);
+    setRiwayat([]);
     setSesiSiap(false);
     setRiwayatSiap(false);
 
@@ -74,22 +77,52 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
       setRiwayatSiap(true);
     };
 
-    const stopSesi = subscribeSesi(
-      kelasId,
-      (data) => {
-        setDaftarSesi(data);
-        setSesiSiap(true);
+    let stopSesiJadwal: (() => void) | null = null;
+
+    // Ambil semua penempatan aktif milik Praktikan berdasarkan UID.
+    const stopPenempatan = subscribePenempatanSaya(
+      uid,
+      (penempatan) => {
+        const scheduleIds = [
+          ...new Set(
+            penempatan
+              .filter(
+                (item) =>
+                  item.aktif &&
+                  item.uid === uid &&
+                  item.status === "active" &&
+                  !!item.scheduleId,
+              )
+              .map((item) => item.scheduleId as string),
+          ),
+        ];
+
+        // Hentikan listener jadwal sebelumnya jika enrollment berubah.
+        stopSesiJadwal?.();
+
+        setDaftarSesi([]);
+        setSesiSiap(false);
+
+        // Ambil semua sesi dari jadwal yang diikuti Praktikan.
+        stopSesiJadwal = subscribeSesiJadwal(
+          scheduleIds,
+          (data) => {
+            setDaftarSesi(data);
+            setSesiSiap(true);
+          },
+          onErr,
+        );
       },
       onErr,
     );
 
+    // Riwayat presensi tetap berdasarkan UID.
     const stopRiwayat = subscribeKehadiranSaya(
       uid,
       (data) => {
         setRiwayat(
           data.map((k) => ({
             sesiId: k.sesiId,
-            // Timestamp server bisa null sesaat sebelum dikonfirmasi server.
             waktuHadir: (k.waktu ?? new Date()).toISOString(),
           })),
         );
@@ -98,19 +131,18 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
       onErr,
     );
 
-    // Wajib: hentikan listener saat logout / ganti akun / unmount.
     return () => {
-      stopSesi();
+      stopPenempatan();
+      stopSesiJadwal?.();
       stopRiwayat();
     };
-  }, [uid, kelasId, role]);
+  }, [uid, role]);
 
   const sudahPresensi = (sesiId: string) =>
     riwayat.some((r) => r.sesiId === sesiId);
 
-
   const lakukanPresensi = async (
-    sesiId: string
+    sesiId: string,
   ): Promise<HasilPresensi> => {
     if (!profile) {
       return { ok: false, pesan: "Kamu belum login." };
@@ -160,7 +192,6 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
     }
   };
 
-
   return (
     <PresensiContext.Provider
       value={{
@@ -179,7 +210,12 @@ export function PresensiProvider({ children }: { children: ReactNode }) {
 
 export function usePresensi() {
   const ctx = useContext(PresensiContext);
-  if (!ctx)
-    throw new Error("usePresensi harus dipakai di dalam PresensiProvider");
+
+  if (!ctx) {
+    throw new Error(
+      "usePresensi harus dipakai di dalam PresensiProvider",
+    );
+  }
+
   return ctx;
 }

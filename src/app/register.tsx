@@ -1,8 +1,7 @@
 import { useAuth } from '@/context/AuthContext';
-import { getKelasAktif, type Kelas } from '@/services/kelasService';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,15 +18,10 @@ import {
 export default function RegisterScreen() {
   const router = useRouter();
   const { register } = useAuth();
-  const [showKelasDropdown, setShowKelasDropdown] = useState(false);
-
   const [nama, setNama] = useState('');
   const [nim, setNim] = useState('');
   const [angkatan, setAngkatan] = useState('');
   const [jurusan, setJurusan] = useState('');
-  const [daftarKelas, setDaftarKelas] = useState<Kelas[]>([]);
-  const [kelasId, setKelasId] = useState('');
-  const [loadingKelas, setLoadingKelas] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [konfirmasiPassword, setKonfirmasiPassword] = useState('');
@@ -36,21 +30,7 @@ export default function RegisterScreen() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const loadKelas = async () => {
-      try {
-        const data = await getKelasAktif();
-        setDaftarKelas(data);
-      } catch (error) {
-        console.error('Gagal mengambil daftar kelas:', error);
-        Alert.alert('Gagal', 'Tidak dapat mengambil daftar kelas.');
-      } finally {
-        setLoadingKelas(false);
-      }
-    };
 
-    void loadKelas();
-  }, []);
 
   const handleRegister = async () => {
     if (
@@ -91,7 +71,6 @@ export default function RegisterScreen() {
           nim,
           angkatan,
           jurusan,
-          kelasId,
         },
         password
       );
@@ -247,81 +226,10 @@ export default function RegisterScreen() {
             setJurusan
           )}
 
-          <Text style={styles.label}>Kelas Praktikum</Text>
-
-          {loadingKelas ? (
-            <View style={styles.classLoading}>
-              <ActivityIndicator color="#B56DF0" />
-              <Text style={styles.classLoadingText}>
-                Memuat daftar kelas...
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.dropdownContainer}>
-              <TouchableOpacity
-                style={[
-                  styles.dropdownButton,
-                  showKelasDropdown && styles.dropdownButtonActive,
-                ]}
-                onPress={() => setShowKelasDropdown(!showKelasDropdown)}
-                disabled={daftarKelas.length === 0}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[
-                    styles.dropdownText,
-                    !kelasId && styles.dropdownPlaceholder,
-                  ]}
-                >
-                  {daftarKelas.find((item) => item.id === kelasId)?.nama ??
-                    'Pilih kelas praktikum'}
-                </Text>
-
-                <Ionicons
-                  name={showKelasDropdown ? 'chevron-up' : 'chevron-down'}
-                  size={20}
-                  color="#A6A2BA"
-                />
-              </TouchableOpacity>
-
-              {showKelasDropdown && (
-                <View style={styles.dropdownList}>
-                  {daftarKelas.map((item) => (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={[
-                        styles.dropdownItem,
-                        kelasId === item.id && styles.dropdownItemActive,
-                      ]}
-                      onPress={() => {
-                        setKelasId(item.id);
-                        setShowKelasDropdown(false);
-                      }}
-                      activeOpacity={0.85}
-                    >
-                      <Text
-                        style={[
-                          styles.dropdownItemText,
-                          kelasId === item.id &&
-                            styles.dropdownItemTextActive,
-                        ]}
-                      >
-                        {item.nama}
-                      </Text>
-
-                      {kelasId === item.id && (
-                        <Ionicons
-                          name="checkmark"
-                          size={20}
-                          color="#B56DF0"
-                        />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
+          <Text style={styles.helperText}>
+            Kamu tidak perlu memilih kelas praktikum saat registrasi. Aslab akan
+            mendaftarkanmu ke jadwal praktikum yang sesuai menggunakan NIM.
+          </Text>
 
           <View style={styles.divider} />
 
@@ -452,6 +360,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     paddingRight: 10,
+  },
+  helperText: {
+    color: '#B8B4C8',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 2,
+    marginBottom: 16,
   },
   divider: {
     height: 1,
