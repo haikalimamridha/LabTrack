@@ -23,12 +23,14 @@ import {
   isExpoGo,
 } from '../services/notificationHelper';
 
-import { useAuth } from './AuthContext';
+import { PESAN_IZIN } from '../hooks/usePermissions';
 import {
   hapusTokenFCM,
   simpanTokenFCM,
 } from '../services/notificationService';
-import { PESAN_IZIN } from '../hooks/usePermissions';
+import { useAuth } from './AuthContext';
+
+import { Alert, PermissionsAndroid, Platform } from 'react-native';
 
 // ---------------------------------------------------------------------------
 // Tipe
@@ -91,6 +93,11 @@ export function NotificationProvider({
       if (msg) {
         try {
           const { requestPermission, AuthorizationStatus } = require('@react-native-firebase/messaging');
+          if (Platform.OS === 'android' && Platform.Version >= 33) {
+            await PermissionsAndroid.request(
+              PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+            );
+          }
           const authStatus = await requestPermission(msg);
           granted =
             authStatus === AuthorizationStatus.AUTHORIZED ||
@@ -183,10 +190,9 @@ export function NotificationProvider({
     try {
       const { onMessage } = require('@react-native-firebase/messaging');
       const unsubscribe = onMessage(msg, async (remoteMessage: any) => {
-        console.info(
-          '[FCM] Pesan masuk (foreground):',
-          remoteMessage.notification?.title,
-        );
+        const title = remoteMessage.notification?.title ?? 'Notifikasi LabTrack';
+        const body = remoteMessage.notification?.body ?? '';
+        Alert.alert(title, body);
       });
 
       return unsubscribe;
